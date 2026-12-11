@@ -1338,9 +1338,23 @@ local function _0xStartMotionCore()
 			end
 
 			local _0xFileNames = _0xDecodeFileNameList(_0xRawList)
-			if not _0xFileNames then
-				_0xStatusLbl.Text = "Status: Format List.json GitHub tidak valid!"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
+			if not _0xFileNames or #_0xFileNames == 0 then
+				local _0xFallbackList = {
+					"abysalv2.json", "amarta.json", "arunika.json", "asbung.json",
+					"asco.json", "astrael.json", "bloodblue.json", "Breesky.json",
+					"capt.json", "chy.json", "ciaa.json", "cymora.json",
+					"derace.json", "diablorace.json", "dini.json", "dragon.json",
+					"Dranix.json", "fiher.json", "gfriend.json", "glacier.json",
+					"glitch.json", "gloryes.json", "habegnaga.json", "jamaica.json",
+					"jawara.json", "jk.json", "loyalty.json", "lunexa.json",
+					"luxyra.json", "MONOCROME.json", "monolith.json", "montel.json",
+					"mount.anikal.json", "mumbula.json", "nom.obstacle.json", "pika.json",
+					"piknik.json", "punspar.json", "revil.json", "runners.json",
+					"RYL.json", "SANTUY.json", "SEVENOCEAN.OBSTACLE.json", "shinobi.json",
+					"sica.json", "sivoria.json", "soreya.json", "SPECTRAL.json",
+					"STARSIX.json", "suna.json", "victory.json"
+				}
+				_0xBuildFileButtons(_0xFallbackList, "Cadangan aktif (Format List.json tidak valid)")
 				return
 			end
 
