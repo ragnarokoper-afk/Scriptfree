@@ -1,11 +1,10 @@
--- [[ HDRX EDITIONS — MOTION CORE V3 (FULL ORIGINAL LOGIC + HARDENED KEY + CLICK SFX + AERIAL BOOST) ]] --
+-- [[ HDRX EDITIONS — MOTION CORE V4 (REAL FLOATING TOGGLE + FAR DETECTED PLAYER TP + FULL ORIGINAL FEATURES) ]] --
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
-local SoundService = game:GetService("SoundService")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
@@ -65,8 +64,8 @@ local function playButtonClickSound()
 			local s = Instance.new("Sound")
 			s.Name = "HDRX_ButtonClickSfx"
 			s.SoundId = "rbxassetid://6895079853"
-			s.Volume = 0.45
-			s.PlaybackSpeed = 1.0
+			s.Volume = 0.5
+			s.PlaybackSpeed = 1.05
 			s.Parent = parentTarget
 			clickSoundTemplate = s
 		end
@@ -613,7 +612,7 @@ end
 ------------------------------------------------------------------------
 -- 2. SCRIPT UTAMA HDRX EDITIONS
 ------------------------------------------------------------------------
-local function startMotionCoreV3()
+local function startMotionCoreV4()
 	if makefolder and isfolder and not isfolder(FOLDER_NAME) then
 		pcall(makefolder, FOLDER_NAME)
 	end
@@ -698,6 +697,14 @@ local function startMotionCoreV3()
 	local replayAnimTracks = {}
 	local floatingRegistry = {}
 	local selectedTargetPlayer = nil
+
+	-- Forward declarations agar tombol menu & kotak floating memakai fungsi yang sama
+	local btnRecord, btnReplay, btnPause, btnStepback, btnMirage
+	local btnAddSlot, btnNextSlot, btnDelSlot, slotInfoLbl
+	local aerialBoostInputBox, targetMinutesBox, btnApplyMinutes, btnClearMinutes, configInfoLbl
+	local btnDoubleJump, btnDeviceOverride, btnSmoothReplay, btnVisual, btnLoop, btnCekInfo
+	local btnAntiFall, btnFixRun, btnCutReplace, btnFixLagFrame, btnFpsBoost, btnCleanWmBg, btnResetTotal
+	local tpStatusLbl
 
 	local function getRemainingSeconds()
 		if type(activeExpiresAt) ~= "number" then return 0 end
@@ -928,6 +935,15 @@ local function startMotionCoreV3()
 	end
 
 	if enforceTrialOrKick() then return end
+
+	local function setFloatingActiveVisual(keyId, isOn, onText, offText, onCol)
+		local entry = floatingRegistry[keyId]
+		if not entry then return end
+		entry.label.Text = isOn and onText or offText
+		if entry.stroke then
+			entry.stroke.Color = isOn and (onCol or Color3.fromRGB(16, 185, 129)) or Color3.fromRGB(100, 116, 139)
+		end
+	end
 
 	--------------------------------------------------------------------
 	-- OVERRIDE DETEKSI PC/HP (KEKAL TOUCH + KEYBOARD FISIK) & FPS BOOSTER
@@ -1179,6 +1195,77 @@ local function startMotionCoreV3()
 	end
 
 	--------------------------------------------------------------------
+	-- TELEPORT KE PLAYER JARAK JAUH & TERDETEKSI
+	--------------------------------------------------------------------
+	local function teleportToTargetPlayerFar()
+		if enforceTrialOrKick() then return end
+		if not selectedTargetPlayer then
+			if tpStatusLbl then
+				tpStatusLbl.Text = "Pilih dulu salah satu player di daftar bawah!"
+				tpStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+			end
+			return
+		end
+
+		local targetChar = selectedTargetPlayer.Character
+		local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+		if not rootPart or not targetRoot then
+			if tpStatusLbl then
+				tpStatusLbl.Text = "Karakter @" .. selectedTargetPlayer.Name .. " belum siap / sudah keluar."
+				tpStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+			end
+			return
+		end
+
+		task.spawn(function()
+			local originPos = rootPart.Position
+			local destCf = targetRoot.CFrame * CFrame.new(0, 2.5, -5.5)
+			local totalDist = (destCf.Position - originPos).Magnitude
+
+			-- Relay perpindahan jarak jauh bertahap agar terdeteksi game / checkpoint / streaming
+			local relaySteps = math.clamp(math.ceil(totalDist / 180), 3, 12)
+			for s = 1, relaySteps do
+				if not rootPart or not targetRoot or not targetRoot.Parent then break end
+				local alpha = s / relaySteps
+				local currentDest = targetRoot.CFrame * CFrame.new(0, 2.5, -5.5)
+				local stepPos = originPos:Lerp(currentDest.Position, alpha) + Vector3.new(0, 1.5, 0)
+				pcall(function()
+					if humanoid then
+						humanoid:ChangeState(Enum.HumanoidStateType.Running)
+					end
+					rootPart.AssemblyLinearVelocity = Vector3.new(0, 4, 0)
+					rootPart.CFrame = CFrame.lookAt(stepPos, currentDest.Position)
+				end)
+				task.wait(0.05)
+			end
+
+			-- Kunci posisi akhir tepat di dekat target player & beri impuls kecil agar terdeteksi
+			for _ = 1, 3 do
+				if not rootPart or not targetRoot or not targetRoot.Parent then break end
+				local finalDest = targetRoot.CFrame * CFrame.new(0, 2.5, -5.0)
+				pcall(function()
+					rootPart.CFrame = finalDest
+					rootPart.AssemblyLinearVelocity = finalDest.LookVector * 8 + Vector3.new(0, 6, 0)
+					if humanoid then
+						humanoid:ChangeState(Enum.HumanoidStateType.Running)
+						humanoid:Move(finalDest.LookVector, true)
+					end
+				end)
+				task.wait(0.05)
+			end
+
+			if tpStatusLbl then
+				tpStatusLbl.Text = string.format(
+					"Teleport jarak jauh ke @%s (%.0f stud) terdeteksi & selesai.",
+					selectedTargetPlayer.Name,
+					totalDist
+				)
+				tpStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
+			end
+		end)
+	end
+
+	--------------------------------------------------------------------
 	-- ANTI JATUH KE OBSTACLE SEBELUMNYA (MUNDUR BERTAHAP SAMPAI AMAN)
 	--------------------------------------------------------------------
 	local function recoverToSafeObstacle()
@@ -1272,6 +1359,356 @@ local function startMotionCoreV3()
 	end)
 
 	--------------------------------------------------------------------
+	-- FUNGSI AKSI TERPUSAT (DIPAKAI TOMBOL MENU & FLOATING BOX)
+	--------------------------------------------------------------------
+	local function updateSlotUI()
+		if slotInfoLbl then
+			slotInfoLbl.Text = "SLOT AKTIF: " .. tostring(activeSlotIndex) .. " / " .. tostring(#recordingSlots) .. " | FRAME: " .. tostring(#recordedData)
+		end
+	end
+
+	local function startReplayLoop(sourceData, startIndex)
+		if enforceTrialOrKick() then return end
+		if type(sourceData) ~= "table" or #sourceData == 0 then return end
+		currentReplaySource = sourceData
+		floatIndex = math.clamp(startIndex or 1, 1, #currentReplaySource)
+		currentReplayIndex = math.floor(floatIndex + 0.5)
+		isPlaying = true
+		isPaused = false
+		if btnPause then btnPause.Text = "PAUSE" end
+		if btnReplay then
+			btnReplay.Text = "STOP REPLAY"
+			btnReplay.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
+		end
+		setFloatingActiveVisual("replay", true, "REPLAY\n[ON]", "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129))
+
+		task.spawn(function()
+			local TARGET_FPS = 60
+			local FRAME_TIME = 1 / TARGET_FPS
+			local accumulatedTime = 0
+
+			while isPlaying and not trialExpired do
+				while isPlaying and not trialExpired and floatIndex <= #currentReplaySource do
+					local deltaTime = RunService.Heartbeat:Wait()
+
+					if isPaused then
+						stopReplayAnimations()
+						task.wait(0.1)
+					elseif isRecoveringFall then
+						task.wait(0.08)
+					else
+						accumulatedTime = accumulatedTime + deltaTime
+
+						while accumulatedTime >= FRAME_TIME and isPlaying and not isPaused and not isRecoveringFall and not trialExpired and floatIndex <= #currentReplaySource do
+							accumulatedTime = accumulatedTime - FRAME_TIME
+
+							local dataIndex = math.clamp(math.floor(floatIndex + 0.5), 1, #currentReplaySource)
+							local data = currentReplaySource[dataIndex]
+							local nextData = currentReplaySource[math.clamp(dataIndex + 1, 1, #currentReplaySource)]
+							if not rootPart or not humanoid then break end
+
+							if data.IsObstacle and data.CFrame then
+								recordSafeObstacleCheckpoint(dataIndex, data.CFrame, data.Position)
+							end
+
+							pcall(function()
+								local rawVel = data.RawVelocity or Vector3.zero
+								local targetCFrame = data.CFrame
+
+								if isSmoothReplayActive then
+									local alphaT = math.clamp(floatIndex - math.floor(floatIndex), 0, 1)
+									if nextData and nextData.CFrame then
+										targetCFrame = data.CFrame:Lerp(nextData.CFrame, alphaT)
+									end
+									if data.IsObstacle and nextData and nextData.CFrame then
+										targetCFrame = rootPart.CFrame:Lerp(nextData.CFrame, 0.35)
+										rawVel = Vector3.new(rawVel.X * 0.75, math.clamp(rawVel.Y, -25, 32), rawVel.Z * 0.75)
+									end
+									local currentVel = rootPart.AssemblyLinearVelocity
+									rootPart.AssemblyLinearVelocity = currentVel:Lerp(rawVel, 0.38)
+									local blendAlpha = data.IsObstacle and 0.28 or math.clamp(0.32 + (math.min(rawVel.Magnitude, 40) / 130), 0.32, 0.62)
+									rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, blendAlpha)
+								else
+									local currentVel = rootPart.AssemblyLinearVelocity
+									rootPart.AssemblyLinearVelocity = currentVel:Lerp(rawVel, 0.55)
+									local blendAlpha = math.clamp(0.42 + (math.min(rawVel.Magnitude, 40) / 100), 0.42, 0.78)
+									rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, blendAlpha)
+								end
+
+								if data.CurrentState == Enum.HumanoidStateType.Jumping then
+									if humanoid:GetState() ~= Enum.HumanoidStateType.Jumping then
+										humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+									end
+								elseif data.CurrentState == Enum.HumanoidStateType.Freefall then
+									if humanoid:GetState() ~= Enum.HumanoidStateType.Freefall then
+										humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+									end
+								elseif data.CurrentState == Enum.HumanoidStateType.Running then
+									if humanoid:GetState() ~= Enum.HumanoidStateType.Running then
+										humanoid:ChangeState(Enum.HumanoidStateType.Running)
+									end
+								end
+
+								if data.Animations and #data.Animations > 0 then
+									applyRecordedAnimations(data.Animations)
+								end
+							end)
+
+							local stepRate = AERIAL_BOOST_SPEED
+							if targetDurationMinutes and #currentReplaySource > 1 then
+								stepRate = computeReplayStepFromTargetMinutes(currentReplaySource, targetDurationMinutes)
+							else
+								local isAerialTrick = (data.CurrentState == Enum.HumanoidStateType.Jumping or data.CurrentState == Enum.HumanoidStateType.Freefall)
+								stepRate = (isAerialTrick and AERIAL_BOOST_SPEED > 1.0) and AERIAL_BOOST_SPEED or math.max(0.25, AERIAL_BOOST_SPEED)
+							end
+
+							floatIndex = floatIndex + stepRate
+							currentReplayIndex = math.floor(floatIndex + 0.5)
+						end
+					end
+				end
+
+				if not isPlaying or trialExpired then break end
+
+				if isLoopActive then
+					stopReplayAnimations()
+					if rootPart and #currentReplaySource > 0 then
+						rootPart.CFrame = currentReplaySource[#currentReplaySource].CFrame
+					end
+					task.wait(0.1)
+					triggerBasecampReset()
+					task.wait(0.4)
+					floatIndex = 1
+					if rootPart and #currentReplaySource > 0 then
+						rootPart.CFrame = currentReplaySource[1].CFrame
+					end
+					task.wait(0.1)
+				else
+					break
+				end
+			end
+
+			stopReplayAnimations()
+			if not isPaused and not trialExpired then
+				pcall(function()
+					if humanoid then humanoid:ChangeState(Enum.HumanoidStateType.Running) end
+				end)
+				isPlaying = false
+				if btnPause then btnPause.Text = "PAUSE / RESUME" end
+				if btnReplay then
+					btnReplay.Text = "REPLAY RUTE"
+					btnReplay.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+				end
+				setFloatingActiveVisual("replay", false, "REPLAY\n[ON]", "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129))
+			end
+		end)
+	end
+
+	local function actionToggleRecord()
+		if enforceTrialOrKick() then return end
+		if isRecording then
+			isRecording = false
+			if btnRecord then
+				btnRecord.Text = "RECORD GERAKAN"
+				btnRecord.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+			end
+
+			if isPatching then
+				isPatching = false
+				local finalMerged = {}
+				for _, f in ipairs(patcholdData) do
+					table.insert(finalMerged, f)
+				end
+				for _, f in ipairs(recordedData) do
+					table.insert(finalMerged, f)
+				end
+				recordedData = finalMerged
+			end
+
+			recordingSlots[activeSlotIndex] = recordedData
+			if #recordedData >= 2 then
+				runRouteAndSpeedAnalysis(recordedData)
+			end
+			updateSlotUI()
+			setFloatingActiveVisual("rec", false, "REC\n[ON]", "REC\n[OFF]", Color3.fromRGB(239, 68, 68))
+			return
+		end
+		if isPlaying or isRollingBack or isPatching then return end
+		isRecording = true
+		if btnRecord then
+			btnRecord.Text = "● STOP REKAMAN"
+			btnRecord.BackgroundColor3 = Color3.fromRGB(185, 28, 28)
+		end
+		setFloatingActiveVisual("rec", true, "REC\n[ON]", "REC\n[OFF]", Color3.fromRGB(239, 68, 68))
+	end
+
+	local function actionToggleReplay()
+		if enforceTrialOrKick() then return end
+		if isPlaying then
+			isPlaying = false
+			isPaused = false
+			stopReplayAnimations()
+			if btnPause then btnPause.Text = "PAUSE / RESUME" end
+			if btnReplay then
+				btnReplay.Text = "REPLAY RUTE"
+				btnReplay.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+			end
+			setFloatingActiveVisual("replay", false, "REPLAY\n[ON]", "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129))
+			return
+		end
+		if isRecording or isRollingBack or #recordedData == 0 then return end
+		local nearestIdx = findNearestFrameIndex(recordedData)
+		pcall(function()
+			if rootPart and recordedData[nearestIdx] then
+				rootPart.CFrame = recordedData[nearestIdx].CFrame
+			end
+		end)
+		startReplayLoop(recordedData, nearestIdx)
+	end
+
+	local function actionTogglePause()
+		if enforceTrialOrKick() then return end
+		if not isPlaying or #currentReplaySource == 0 then return end
+		isPaused = not isPaused
+		if isPaused then
+			if btnPause then btnPause.Text = "RESUME (NEAREST)" end
+			stopReplayAnimations()
+		else
+			if btnPause then btnPause.Text = "PAUSE" end
+			local nearestIdx = findNearestFrameIndex(currentReplaySource)
+			floatIndex = nearestIdx
+			currentReplayIndex = nearestIdx
+			if recordedData[nearestIdx] and rootPart then
+				pcall(function()
+					rootPart.CFrame = recordedData[nearestIdx].CFrame
+				end)
+			end
+		end
+		setFloatingActiveVisual("pause", isPaused, "PAUSED\n[ON]", "PAUSE\n[OFF]", Color3.fromRGB(245, 158, 11))
+	end
+
+	local function actionStepback()
+		if enforceTrialOrKick() then return end
+		if isRecording or isPlaying or isRollingBack or #recordedData == 0 then return end
+		isRollingBack = true
+		local stepCount = math.min(45, #recordedData)
+		for _ = 1, stepCount do
+			local lastIndex = #recordedData
+			if lastIndex > 0 then
+				local data = recordedData[lastIndex]
+				if data.VisualPart and data.VisualPart.Parent then
+					data.VisualPart:Destroy()
+					local idx = table.find(visualParts, data.VisualPart)
+					if idx then table.remove(visualParts, idx) end
+				end
+				table.remove(recordedData, lastIndex)
+			end
+		end
+		recordingSlots[activeSlotIndex] = recordedData
+		if #recordedData > 0 and rootPart then
+			pcall(function()
+				rootPart.CFrame = recordedData[#recordedData].CFrame
+			end)
+		end
+		updateSlotUI()
+		isRollingBack = false
+	end
+
+	local function actionToggleMirage()
+		if enforceTrialOrKick() then return end
+		if isPlaying then
+			isPlaying = false
+			isPaused = false
+			stopReplayAnimations()
+			if btnMirage then
+				btnMirage.Text = "MIRAGE (GABUNG ALL SLOT)"
+				btnMirage.BackgroundColor3 = Color3.fromRGB(139, 92, 246)
+			end
+			setFloatingActiveVisual("mirage", false, "MIRAGE\n[ON]", "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246))
+			return
+		end
+		if isRecording or isRollingBack or #recordingSlots == 0 then return end
+
+		local mergedData = {}
+		for _, slotContent in ipairs(recordingSlots) do
+			for _, frameData in ipairs(slotContent) do
+				table.insert(mergedData, {
+					CFrame = frameData.CFrame,
+					Position = frameData.Position,
+					RawVelocity = frameData.RawVelocity,
+					CurrentState = frameData.CurrentState,
+					IsObstacle = frameData.IsObstacle,
+					ObstaclePos = frameData.ObstaclePos,
+					Animations = frameData.Animations,
+					VisualPart = nil
+				})
+			end
+		end
+
+		if #mergedData == 0 then return end
+
+		table.insert(recordingSlots, mergedData)
+		activeSlotIndex = #recordingSlots
+		recordedData = recordingSlots[activeSlotIndex]
+		runRouteAndSpeedAnalysis(recordedData)
+		updateSlotUI()
+
+		if btnMirage then
+			btnMirage.Text = "MIRAGE: [ON]"
+			btnMirage.BackgroundColor3 = Color3.fromRGB(109, 40, 217)
+		end
+		setFloatingActiveVisual("mirage", true, "MIRAGE\n[ON]", "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246))
+		local nearestIdx = findNearestFrameIndex(recordedData)
+		startReplayLoop(recordedData, nearestIdx)
+	end
+
+	local function actionNextSlot()
+		if enforceTrialOrKick() then return end
+		if isRecording or isPlaying or #recordingSlots == 0 then return end
+		activeSlotIndex = (activeSlotIndex % #recordingSlots) + 1
+		recordedData = recordingSlots[activeSlotIndex] or {}
+		clearVisualRoute()
+		if #recordedData > 0 then runRouteAndSpeedAnalysis(recordedData) end
+		updateSlotUI()
+		setFloatingActiveVisual("slot", true, "SLOT " .. tostring(activeSlotIndex) .. "\n[AKTIF]", "SLOT\n[OFF]", Color3.fromRGB(59, 130, 246))
+	end
+
+	local function actionToggleSpeedBoost()
+		if enforceTrialOrKick() then return end
+		local currentVal = tonumber(aerialBoostInputBox and aerialBoostInputBox.Text) or AERIAL_BOOST_SPEED
+		if currentVal <= 1.0 then
+			AERIAL_BOOST_SPEED = 1.15
+			if aerialBoostInputBox then aerialBoostInputBox.Text = "1.15" end
+			setFloatingActiveVisual("speed", true, "SPD\n1.15x", "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
+		else
+			AERIAL_BOOST_SPEED = 1.0
+			if aerialBoostInputBox then aerialBoostInputBox.Text = "1.0" end
+			setFloatingActiveVisual("speed", false, "SPD\n1.15x", "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
+		end
+	end
+
+	local function actionToggleDoubleJump()
+		if enforceTrialOrKick() then return end
+		isDoubleJumpActive = not isDoubleJumpActive
+		canDoubleJump = isDoubleJumpActive
+		if btnDoubleJump then
+			btnDoubleJump.Text = isDoubleJumpActive and "DOUBLE JUMP: [ON]" or "DOUBLE JUMP: [OFF]"
+			btnDoubleJump.BackgroundColor3 = isDoubleJumpActive and Color3.fromRGB(168, 85, 247) or Color3.fromRGB(51, 65, 85)
+		end
+		setFloatingActiveVisual("djump", isDoubleJumpActive, "2X JUMP\n[ON]", "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247))
+	end
+
+	local function actionToggleAntiFall()
+		if enforceTrialOrKick() then return end
+		isAntiFallActive = not isAntiFallActive
+		if btnAntiFall then
+			btnAntiFall.Text = isAntiFallActive and "ANTI JATUH OBSTACLE: [ON]" or "ANTI JATUH OBSTACLE: [OFF]"
+			btnAntiFall.BackgroundColor3 = isAntiFallActive and Color3.fromRGB(16, 185, 129) or Color3.fromRGB(51, 65, 85)
+		end
+		setFloatingActiveVisual("antifall", isAntiFallActive, "ANTI FALL\n[ON]", "ANTI FALL\n[OFF]", Color3.fromRGB(16, 185, 129))
+	end
+
+	--------------------------------------------------------------------
 	-- ROOT SCREENGUI & FLOATING LAYER (KOTAK KECIL DRAGGABLE TOGGLE)
 	--------------------------------------------------------------------
 	local guiParent = getGuiParent()
@@ -1293,15 +1730,6 @@ local function startMotionCoreV3()
 	floatingLayer.Parent = screenGui
 
 	local defaultFloatOffset = 0
-	local function setFloatingActiveVisual(keyId, isOn, onText, offText, onCol)
-		local entry = floatingRegistry[keyId]
-		if not entry then return end
-		entry.label.Text = isOn and onText or offText
-		if entry.stroke then
-			entry.stroke.Color = isOn and (onCol or Color3.fromRGB(16, 185, 129)) or Color3.fromRGB(100, 116, 139)
-		end
-	end
-
 	local function createFloatingBox(keyId, shortLabel, accentColor, onTrigger)
 		if floatingRegistry[keyId] then
 			local existing = floatingRegistry[keyId]
@@ -1424,14 +1852,12 @@ local function startMotionCoreV3()
 	Instance.new("UICorner", restoreBtn).CornerRadius = UDim.new(0, 7)
 	makeDraggable(restoreBtn, restoreBtn)
 
-	-- AREA KONTEN DI SEBELAH KIRI
 	local contentContainer = Instance.new("Frame")
 	contentContainer.Size = UDim2.new(1, -138, 1, -40)
 	contentContainer.Position = UDim2.new(0, 8, 0, 36)
 	contentContainer.BackgroundTransparency = 1
 	contentContainer.Parent = mainFrame
 
-	-- SIDEBAR NAVIGASI DI SEBELAH KANAN
 	local rightSidebar = Instance.new("Frame")
 	rightSidebar.Size = UDim2.new(0, 122, 1, -40)
 	rightSidebar.Position = UDim2.new(1, -128, 0, 36)
@@ -1575,80 +2001,49 @@ local function startMotionCoreV3()
 	end
 
 	--------------------------------------------------------------------
-	-- TAB 1: RECORDER (TOMBOL FLOATING BISA ON/OFF LANGSUNG)
+	-- TAB 1: RECORDER (FLOATING BOX MENJALANKAN FUNGSI ASLI LANGSUNG)
 	--------------------------------------------------------------------
-	local btnRecord = createActionButton(pageRecorder, "RECORD GERAKAN", Color3.fromRGB(239, 68, 68), 6, 4, 252, 26)
+	btnRecord = createActionButton(pageRecorder, "RECORD GERAKAN", Color3.fromRGB(239, 68, 68), 6, 4, 252, 26)
 	createFloatToggleBtn(pageRecorder, 6, 260, function(state)
-		local entry = createFloatingBox("rec", isRecording and "REC\n[ON]" or "REC\n[OFF]", Color3.fromRGB(239, 68, 68), function()
-			btnRecord.MouseButton1Click:Fire()
-		end)
+		local entry = createFloatingBox("rec", isRecording and "REC\n[ON]" or "REC\n[OFF]", Color3.fromRGB(239, 68, 68), actionToggleRecord)
 		entry.box.Visible = state
 		setFloatingActiveVisual("rec", isRecording, "REC\n[ON]", "REC\n[OFF]", Color3.fromRGB(239, 68, 68))
 	end)
 
-	local btnReplay = createActionButton(pageRecorder, "REPLAY RUTE", Color3.fromRGB(16, 185, 129), 36, 4, 252, 26)
+	btnReplay = createActionButton(pageRecorder, "REPLAY RUTE", Color3.fromRGB(16, 185, 129), 36, 4, 252, 26)
 	createFloatToggleBtn(pageRecorder, 36, 260, function(state)
-		local entry = createFloatingBox("replay", isPlaying and "REPLAY\n[ON]" or "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129), function()
-			if isPlaying then
-				isPlaying = false
-				isPaused = false
-				stopReplayAnimations()
-				btnPause.Text = "PAUSE / RESUME"
-				setFloatingActiveVisual("replay", false, "REPLAY\n[ON]", "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129))
-			else
-				btnReplay.MouseButton1Click:Fire()
-			end
-		end)
+		local entry = createFloatingBox("replay", isPlaying and "REPLAY\n[ON]" or "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129), actionToggleReplay)
 		entry.box.Visible = state
 		setFloatingActiveVisual("replay", isPlaying, "REPLAY\n[ON]", "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129))
 	end)
 
-	local btnPause = createActionButton(pageRecorder, "PAUSE / RESUME", Color3.fromRGB(245, 158, 11), 66, 4, 252, 26)
+	btnPause = createActionButton(pageRecorder, "PAUSE / RESUME", Color3.fromRGB(245, 158, 11), 66, 4, 252, 26)
 	createFloatToggleBtn(pageRecorder, 66, 260, function(state)
-		local entry = createFloatingBox("pause", isPaused and "PAUSED\n[ON]" or "PAUSE\n[OFF]", Color3.fromRGB(245, 158, 11), function()
-			if isPlaying then
-				btnPause.MouseButton1Click:Fire()
-				setFloatingActiveVisual("pause", isPaused, "PAUSED\n[ON]", "PAUSE\n[OFF]", Color3.fromRGB(245, 158, 11))
-			end
-		end)
+		local entry = createFloatingBox("pause", isPaused and "PAUSED\n[ON]" or "PAUSE\n[OFF]", Color3.fromRGB(245, 158, 11), actionTogglePause)
 		entry.box.Visible = state
 		setFloatingActiveVisual("pause", isPaused, "PAUSED\n[ON]", "PAUSE\n[OFF]", Color3.fromRGB(245, 158, 11))
 	end)
 
-	local isStepbackFloatOn = false
-	local btnStepback = createActionButton(pageRecorder, "STEPBACK (-45 FRAME)", Color3.fromRGB(14, 165, 233), 96, 4, 252, 26)
+	btnStepback = createActionButton(pageRecorder, "STEPBACK (-45 FRAME)", Color3.fromRGB(14, 165, 233), 96, 4, 252, 26)
 	createFloatToggleBtn(pageRecorder, 96, 260, function(state)
-		local entry = createFloatingBox("stepback", isStepbackFloatOn and "STEP\n[ON]" or "STEP\n[OFF]", Color3.fromRGB(14, 165, 233), function()
-			isStepbackFloatOn = not isStepbackFloatOn
-			setFloatingActiveVisual("stepback", isStepbackFloatOn, "STEP\n[ON]", "STEP\n[OFF]", Color3.fromRGB(14, 165, 233))
-			if isStepbackFloatOn then
-				btnStepback.MouseButton1Click:Fire()
-			end
+		local entry = createFloatingBox("stepback", "STEP -45\n[KLIK]", Color3.fromRGB(14, 165, 233), function()
+			actionStepback()
+			setFloatingActiveVisual("stepback", true, "STEP -45\n[DONE]", "STEP -45\n[KLIK]", Color3.fromRGB(14, 165, 233))
+			task.delay(0.25, function()
+				setFloatingActiveVisual("stepback", false, "STEP -45\n[DONE]", "STEP -45\n[KLIK]", Color3.fromRGB(14, 165, 233))
+			end)
 		end)
 		entry.box.Visible = state
-		setFloatingActiveVisual("stepback", isStepbackFloatOn, "STEP\n[ON]", "STEP\n[OFF]", Color3.fromRGB(14, 165, 233))
 	end)
 
-	local isMirageFloatOn = false
-	local btnMirage = createActionButton(pageRecorder, "MIRAGE (GABUNG ALL SLOT)", Color3.fromRGB(139, 92, 246), 126, 4, 252, 26)
+	btnMirage = createActionButton(pageRecorder, "MIRAGE (GABUNG ALL SLOT)", Color3.fromRGB(139, 92, 246), 126, 4, 252, 26)
 	createFloatToggleBtn(pageRecorder, 126, 260, function(state)
-		local entry = createFloatingBox("mirage", isMirageFloatOn and "MIRAGE\n[ON]" or "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246), function()
-			if isMirageFloatOn then
-				isMirageFloatOn = false
-				isPlaying = false
-				stopReplayAnimations()
-				setFloatingActiveVisual("mirage", false, "MIRAGE\n[ON]", "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246))
-			else
-				isMirageFloatOn = true
-				setFloatingActiveVisual("mirage", true, "MIRAGE\n[ON]", "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246))
-				btnMirage.MouseButton1Click:Fire()
-			end
-		end)
+		local entry = createFloatingBox("mirage", isPlaying and "MIRAGE\n[ON]" or "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246), actionToggleMirage)
 		entry.box.Visible = state
-		setFloatingActiveVisual("mirage", isMirageFloatOn, "MIRAGE\n[ON]", "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246))
+		setFloatingActiveVisual("mirage", isPlaying, "MIRAGE\n[ON]", "MIRAGE\n[OFF]", Color3.fromRGB(139, 92, 246))
 	end)
 
-	local slotInfoLbl = Instance.new("TextLabel")
+	slotInfoLbl = Instance.new("TextLabel")
 	slotInfoLbl.Size = UDim2.new(0, 300, 0, 18)
 	slotInfoLbl.Position = UDim2.new(0, 4, 0, 156)
 	slotInfoLbl.BackgroundTransparency = 1
@@ -1659,26 +2054,18 @@ local function startMotionCoreV3()
 	slotInfoLbl.TextXAlignment = Enum.TextXAlignment.Left
 	slotInfoLbl.Parent = pageRecorder
 
-	local btnAddSlot  = createActionButton(pageRecorder, "+ SLOT", Color3.fromRGB(59, 130, 246), 176, 4, 82, 24)
-	local btnNextSlot = createActionButton(pageRecorder, "GANTI SLOT", Color3.fromRGB(14, 165, 233), 176, 90, 84, 24)
-	local btnDelSlot  = createActionButton(pageRecorder, "HAPUS SLOT", Color3.fromRGB(220, 38, 38), 176, 178, 78, 24)
-	local isSlotFloatOn = false
+	btnAddSlot  = createActionButton(pageRecorder, "+ SLOT", Color3.fromRGB(59, 130, 246), 176, 4, 82, 24)
+	btnNextSlot = createActionButton(pageRecorder, "GANTI SLOT", Color3.fromRGB(14, 165, 233), 176, 90, 84, 24)
+	btnDelSlot  = createActionButton(pageRecorder, "HAPUS SLOT", Color3.fromRGB(220, 38, 38), 176, 178, 78, 24)
 	createFloatToggleBtn(pageRecorder, 176, 260, function(state)
-		local entry = createFloatingBox("slot", isSlotFloatOn and "SLOT\n[ON]" or "SLOT\n[OFF]", Color3.fromRGB(59, 130, 246), function()
-			isSlotFloatOn = not isSlotFloatOn
-			setFloatingActiveVisual("slot", isSlotFloatOn, "SLOT\n[ON]", "SLOT\n[OFF]", Color3.fromRGB(59, 130, 246))
-			if isSlotFloatOn then
-				btnNextSlot.MouseButton1Click:Fire()
-			end
-		end)
+		local entry = createFloatingBox("slot", "SLOT " .. tostring(activeSlotIndex) .. "\n[GANTI]", Color3.fromRGB(59, 130, 246), actionNextSlot)
 		entry.box.Visible = state
-		setFloatingActiveVisual("slot", isSlotFloatOn, "SLOT\n[ON]", "SLOT\n[OFF]", Color3.fromRGB(59, 130, 246))
 	end)
 
 	--------------------------------------------------------------------
-	-- TAB 2: PENGATURAN (AERIAL BOOST + TARGET MENIT + DOUBLE JUMP + OVERRIDE + SMOOTH + VISUAL + LOOP)
+	-- TAB 2: PENGATURAN
 	--------------------------------------------------------------------
-	local aerialBoostInputBox = Instance.new("TextBox")
+	aerialBoostInputBox = Instance.new("TextBox")
 	aerialBoostInputBox.Size = UDim2.new(0, 122, 0, 24)
 	aerialBoostInputBox.Position = UDim2.new(0, 4, 0, 4)
 	aerialBoostInputBox.BackgroundColor3 = Color3.fromRGB(28, 33, 44)
@@ -1691,7 +2078,7 @@ local function startMotionCoreV3()
 	aerialBoostInputBox.Parent = pagePengaturan
 	Instance.new("UICorner", aerialBoostInputBox).CornerRadius = UDim.new(0, 5)
 
-	local targetMinutesBox = Instance.new("TextBox")
+	targetMinutesBox = Instance.new("TextBox")
 	targetMinutesBox.Size = UDim2.new(0, 126, 0, 24)
 	targetMinutesBox.Position = UDim2.new(0, 130, 0, 4)
 	targetMinutesBox.BackgroundColor3 = Color3.fromRGB(28, 33, 44)
@@ -1704,44 +2091,31 @@ local function startMotionCoreV3()
 	targetMinutesBox.Parent = pagePengaturan
 	Instance.new("UICorner", targetMinutesBox).CornerRadius = UDim.new(0, 5)
 
-	local isSpeedFloatOn = false
 	createFloatToggleBtn(pagePengaturan, 4, 260, function(state)
-		local entry = createFloatingBox("speed", isSpeedFloatOn and ("SPD\n" .. tostring(AERIAL_BOOST_SPEED)) or "SPD\n[OFF]", Color3.fromRGB(52, 211, 153), function()
-			isSpeedFloatOn = not isSpeedFloatOn
-			if isSpeedFloatOn then
-				AERIAL_BOOST_SPEED = tonumber(aerialBoostInputBox.Text) or 1.15
-				setFloatingActiveVisual("speed", true, "SPD\n" .. tostring(AERIAL_BOOST_SPEED), "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
-			else
-				AERIAL_BOOST_SPEED = 1.0
-				aerialBoostInputBox.Text = "1.0"
-				setFloatingActiveVisual("speed", false, "SPD\n1.0", "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
-			end
-		end)
+		local isBoostOn = AERIAL_BOOST_SPEED > 1.0
+		local entry = createFloatingBox("speed", isBoostOn and ("SPD\n" .. tostring(AERIAL_BOOST_SPEED) .. "x") or "SPD\n1.0x", Color3.fromRGB(52, 211, 153), actionToggleSpeedBoost)
 		entry.box.Visible = state
-		setFloatingActiveVisual("speed", isSpeedFloatOn, "SPD\n" .. tostring(AERIAL_BOOST_SPEED), "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
+		setFloatingActiveVisual("speed", isBoostOn, "SPD\n" .. tostring(AERIAL_BOOST_SPEED) .. "x", "SPD\n1.0x", Color3.fromRGB(52, 211, 153))
 	end)
 
-	local btnApplyMinutes = createActionButton(pagePengaturan, "ATUR KECEPATAN SESUAI TARGET MENIT", Color3.fromRGB(217, 119, 6), 32, 4, 252, 22)
-	local btnClearMinutes = createActionButton(pagePengaturan, "RESET", Color3.fromRGB(71, 85, 105), 32, 260, 44, 22)
+	btnApplyMinutes = createActionButton(pagePengaturan, "ATUR KECEPATAN SESUAI TARGET MENIT", Color3.fromRGB(217, 119, 6), 32, 4, 252, 22)
+	btnClearMinutes = createActionButton(pagePengaturan, "RESET", Color3.fromRGB(71, 85, 105), 32, 260, 44, 22)
 
-	local btnDoubleJump = createActionButton(pagePengaturan, "DOUBLE JUMP: [OFF]", Color3.fromRGB(51, 65, 85), 58, 4, 252, 24)
+	btnDoubleJump = createActionButton(pagePengaturan, "DOUBLE JUMP: [OFF]", Color3.fromRGB(51, 65, 85), 58, 4, 252, 24)
 	createFloatToggleBtn(pagePengaturan, 58, 260, function(state)
-		local entry = createFloatingBox("djump", isDoubleJumpActive and "2X JUMP\n[ON]" or "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247), function()
-			btnDoubleJump.MouseButton1Click:Fire()
-			setFloatingActiveVisual("djump", isDoubleJumpActive, "2X JUMP\n[ON]", "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247))
-		end)
+		local entry = createFloatingBox("djump", isDoubleJumpActive and "2X JUMP\n[ON]" or "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247), actionToggleDoubleJump)
 		entry.box.Visible = state
 		setFloatingActiveVisual("djump", isDoubleJumpActive, "2X JUMP\n[ON]", "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247))
 	end)
 
-	local btnDeviceOverride = createActionButton(pagePengaturan, "PC/HP OVERRIDE (TOUCH+KB): [ON]", Color3.fromRGB(14, 165, 233), 86, 4, 300, 24)
-	local btnSmoothReplay   = createActionButton(pagePengaturan, "SMOOTH REPLAY: [ON]", Color3.fromRGB(16, 185, 129), 114, 4, 148, 24)
-	local btnVisual         = createActionButton(pagePengaturan, "VISUAL RUTE: [ON]", Color3.fromRGB(51, 65, 85), 114, 156, 148, 24)
-	local btnLoop           = createActionButton(pagePengaturan, "AUTO LOOP: [OFF]", Color3.fromRGB(51, 65, 85), 142, 4, 148, 24)
-	local btnCekInfo        = createActionButton(pagePengaturan, "CEK WAKTU & UID", Color3.fromRGB(234, 179, 8), 142, 156, 148, 24)
+	btnDeviceOverride = createActionButton(pagePengaturan, "PC/HP OVERRIDE (TOUCH+KB): [ON]", Color3.fromRGB(14, 165, 233), 86, 4, 300, 24)
+	btnSmoothReplay   = createActionButton(pagePengaturan, "SMOOTH REPLAY: [ON]", Color3.fromRGB(16, 185, 129), 114, 4, 148, 24)
+	btnVisual         = createActionButton(pagePengaturan, "VISUAL RUTE: [ON]", Color3.fromRGB(51, 65, 85), 114, 156, 148, 24)
+	btnLoop           = createActionButton(pagePengaturan, "AUTO LOOP: [OFF]", Color3.fromRGB(51, 65, 85), 142, 4, 148, 24)
+	btnCekInfo        = createActionButton(pagePengaturan, "CEK WAKTU & UID", Color3.fromRGB(234, 179, 8), 142, 156, 148, 24)
 	btnCekInfo.TextColor3 = Color3.fromRGB(15, 23, 42)
 
-	local configInfoLbl = Instance.new("TextLabel")
+	configInfoLbl = Instance.new("TextLabel")
 	configInfoLbl.Size = UDim2.new(0, 300, 0, 62)
 	configInfoLbl.Position = UDim2.new(0, 4, 0, 170)
 	configInfoLbl.BackgroundTransparency = 1
@@ -1754,7 +2128,7 @@ local function startMotionCoreV3()
 	configInfoLbl.Parent = pagePengaturan
 
 	--------------------------------------------------------------------
-	-- TAB 3: SAVE/LOAD (SAVE, LOAD, PILIHAN MAP JSON SCROLL ATAS-BAWAH SAJA)
+	-- TAB 3: SAVE/LOAD
 	--------------------------------------------------------------------
 	local fileNameBox = Instance.new("TextBox")
 	fileNameBox.Size = UDim2.new(0, 300, 0, 24)
@@ -1844,24 +2218,21 @@ local function startMotionCoreV3()
 	infoLabel.Parent = pageSaveLoad
 
 	--------------------------------------------------------------------
-	-- TAB 4: FIX BUG (ANTI JATUH + FLOAT, FIX RUN, POTONG RUTE, FIX LAG, FPS BOOSTER, HAPUS WM/BG)
+	-- TAB 4: FIX BUG
 	--------------------------------------------------------------------
-	local btnAntiFall = createActionButton(pageFixBug, "ANTI JATUH OBSTACLE: [ON]", Color3.fromRGB(16, 185, 129), 6, 4, 252, 24)
+	btnAntiFall = createActionButton(pageFixBug, "ANTI JATUH OBSTACLE: [ON]", Color3.fromRGB(16, 185, 129), 6, 4, 252, 24)
 	createFloatToggleBtn(pageFixBug, 6, 260, function(state)
-		local entry = createFloatingBox("antifall", isAntiFallActive and "ANTI FALL\n[ON]" or "ANTI FALL\n[OFF]", Color3.fromRGB(16, 185, 129), function()
-			btnAntiFall.MouseButton1Click:Fire()
-			setFloatingActiveVisual("antifall", isAntiFallActive, "ANTI FALL\n[ON]", "ANTI FALL\n[OFF]", Color3.fromRGB(16, 185, 129))
-		end)
+		local entry = createFloatingBox("antifall", isAntiFallActive and "ANTI FALL\n[ON]" or "ANTI FALL\n[OFF]", Color3.fromRGB(16, 185, 129), actionToggleAntiFall)
 		entry.box.Visible = state
 		setFloatingActiveVisual("antifall", isAntiFallActive, "ANTI FALL\n[ON]", "ANTI FALL\n[OFF]", Color3.fromRGB(16, 185, 129))
 	end)
 
-	local btnFixRun     = createActionButton(pageFixBug, "FIX RUN: [OFF]", Color3.fromRGB(51, 65, 85), 34, 4, 147, 24)
-	local btnCutReplace = createActionButton(pageFixBug, "POTONG / GANTI RUTE", Color3.fromRGB(234, 88, 12), 34, 157, 147, 24)
-	local btnFixLagFrame= createActionButton(pageFixBug, "FIX LAG & FIX FRAME", Color3.fromRGB(16, 185, 129), 62, 4, 147, 24)
-	local btnFpsBoost   = createActionButton(pageFixBug, "STABILIZER FPS BOOSTER", Color3.fromRGB(14, 165, 233), 62, 157, 147, 24)
-	local btnCleanWmBg  = createActionButton(pageFixBug, "HAPUS WATERMARK & BG", Color3.fromRGB(124, 58, 237), 90, 4, 147, 24)
-	local btnResetTotal = createActionButton(pageFixBug, "RESET TOTAL", Color3.fromRGB(220, 38, 38), 90, 157, 147, 24)
+	btnFixRun     = createActionButton(pageFixBug, "FIX RUN: [OFF]", Color3.fromRGB(51, 65, 85), 34, 4, 147, 24)
+	btnCutReplace = createActionButton(pageFixBug, "POTONG / GANTI RUTE", Color3.fromRGB(234, 88, 12), 34, 157, 147, 24)
+	btnFixLagFrame= createActionButton(pageFixBug, "FIX LAG & FIX FRAME", Color3.fromRGB(16, 185, 129), 62, 4, 147, 24)
+	btnFpsBoost   = createActionButton(pageFixBug, "STABILIZER FPS BOOSTER", Color3.fromRGB(14, 165, 233), 62, 157, 147, 24)
+	btnCleanWmBg  = createActionButton(pageFixBug, "HAPUS WATERMARK & BG", Color3.fromRGB(124, 58, 237), 90, 4, 147, 24)
+	btnResetTotal = createActionButton(pageFixBug, "RESET TOTAL", Color3.fromRGB(220, 38, 38), 90, 157, 147, 24)
 
 	local fixBugDesc = Instance.new("TextLabel")
 	fixBugDesc.Size = UDim2.new(0, 300, 0, 88)
@@ -1876,11 +2247,11 @@ local function startMotionCoreV3()
 	fixBugDesc.Parent = pageFixBug
 
 	--------------------------------------------------------------------
-	-- TAB 5: TELEPORT (KE AWAL, KE TITIK AKHIR, PILIH TARGET PLAYER DI SERVER)
+	-- TAB 5: TELEPORT
 	--------------------------------------------------------------------
 	local btnTpStart   = createActionButton(pageTeleport, "TELEPORT KE AWAL RUTE", Color3.fromRGB(14, 165, 233), 6, 4, 147, 24)
 	local btnTpEnd     = createActionButton(pageTeleport, "TELEPORT KE TITIK AKHIR", Color3.fromRGB(16, 185, 129), 6, 157, 147, 24)
-	local btnTpTarget  = createActionButton(pageTeleport, "TELEPORT KE TARGET TERPILIH", Color3.fromRGB(139, 92, 246), 34, 4, 216, 24)
+	local btnTpTarget  = createActionButton(pageTeleport, "TP JAUH KE TARGET (TERDETEKSI)", Color3.fromRGB(139, 92, 246), 34, 4, 216, 24)
 	local btnRefPlr    = createActionButton(pageTeleport, "REFRESH", Color3.fromRGB(51, 65, 85), 34, 224, 80, 24)
 
 	local playerListFrame = Instance.new("ScrollingFrame")
@@ -1900,7 +2271,7 @@ local function startMotionCoreV3()
 	playerListLayout.Padding = UDim.new(0, 3)
 	playerListLayout.Parent = playerListFrame
 
-	local tpStatusLbl = Instance.new("TextLabel")
+	tpStatusLbl = Instance.new("TextLabel")
 	tpStatusLbl.Size = UDim2.new(0, 300, 0, 34)
 	tpStatusLbl.Position = UDim2.new(0, 4, 0, 172)
 	tpStatusLbl.BackgroundTransparency = 1
@@ -1971,7 +2342,7 @@ local function startMotionCoreV3()
 	end
 
 	--------------------------------------------------------------------
-	-- TAB 6: SET WARNA (NEON RGB SELURUH MENU + PRESET WARNA)
+	-- TAB 6: SET WARNA
 	--------------------------------------------------------------------
 	local btnRgbAllMenu = createActionButton(pageSetWarna, "NEON RGB SELURUH MENU: [OFF]", Color3.fromRGB(30, 41, 59), 6, 4, 300, 26)
 
@@ -2063,10 +2434,6 @@ local function startMotionCoreV3()
 	--------------------------------------------------------------------
 	-- LOGIKA SLOT, JSON, MAP & REPLAY
 	--------------------------------------------------------------------
-	local function updateSlotUI()
-		slotInfoLbl.Text = "SLOT AKTIF: " .. tostring(activeSlotIndex) .. " / " .. tostring(#recordingSlots) .. " | FRAME: " .. tostring(#recordedData)
-	end
-
 	local function safeState(val)
 		if type(val) == "number" then
 			local ok, enumVal = pcall(function() return Enum.HumanoidStateType:FromValue(val) end)
@@ -2400,10 +2767,12 @@ local function startMotionCoreV3()
 			isFixRunActive = false
 			canDoubleJump = false
 			stopReplayAnimations()
-			btnRecord.Text = "RECORD GERAKAN"
-			btnPause.Text = "PAUSE / RESUME"
-			btnFixRun.Text = "FIX RUN: [OFF]"
-			btnFixRun.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			if btnRecord then btnRecord.Text = "RECORD GERAKAN" end
+			if btnPause then btnPause.Text = "PAUSE / RESUME" end
+			if btnFixRun then
+				btnFixRun.Text = "FIX RUN: [OFF]"
+				btnFixRun.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			end
 		end)
 	end
 
@@ -2455,136 +2824,8 @@ local function startMotionCoreV3()
 		end
 	end)
 
-	local function startReplayLoop(sourceData, startIndex)
-		if enforceTrialOrKick() then return end
-		currentReplaySource = sourceData
-		floatIndex = startIndex or 1
-		currentReplayIndex = math.floor(floatIndex + 0.5)
-		isPlaying = true
-		isPaused = false
-		btnPause.Text = "PAUSE"
-		setFloatingActiveVisual("replay", true, "REPLAY\n[ON]", "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129))
-
-		task.spawn(function()
-			local TARGET_FPS = 60
-			local FRAME_TIME = 1 / TARGET_FPS
-			local accumulatedTime = 0
-
-			while isPlaying and not trialExpired do
-				while isPlaying and not trialExpired and floatIndex <= #currentReplaySource do
-					local deltaTime = RunService.Heartbeat:Wait()
-
-					if isPaused then
-						stopReplayAnimations()
-						task.wait(0.1)
-					elseif isRecoveringFall then
-						task.wait(0.08)
-					else
-						accumulatedTime = accumulatedTime + deltaTime
-
-						while accumulatedTime >= FRAME_TIME and isPlaying and not isPaused and not isRecoveringFall and not trialExpired and floatIndex <= #currentReplaySource do
-							accumulatedTime = accumulatedTime - FRAME_TIME
-
-							local dataIndex = math.clamp(math.floor(floatIndex + 0.5), 1, #currentReplaySource)
-							local data = currentReplaySource[dataIndex]
-							local nextData = currentReplaySource[math.clamp(dataIndex + 1, 1, #currentReplaySource)]
-							if not rootPart or not humanoid then break end
-
-							if data.IsObstacle and data.CFrame then
-								recordSafeObstacleCheckpoint(dataIndex, data.CFrame, data.Position)
-							end
-
-							pcall(function()
-								local rawVel = data.RawVelocity or Vector3.zero
-								local targetCFrame = data.CFrame
-
-								if isSmoothReplayActive then
-									local alphaT = math.clamp(floatIndex - math.floor(floatIndex), 0, 1)
-									if nextData and nextData.CFrame then
-										targetCFrame = data.CFrame:Lerp(nextData.CFrame, alphaT)
-									end
-									if data.IsObstacle and nextData and nextData.CFrame then
-										targetCFrame = rootPart.CFrame:Lerp(nextData.CFrame, 0.35)
-										rawVel = Vector3.new(rawVel.X * 0.75, math.clamp(rawVel.Y, -25, 32), rawVel.Z * 0.75)
-									end
-									local currentVel = rootPart.AssemblyLinearVelocity
-									rootPart.AssemblyLinearVelocity = currentVel:Lerp(rawVel, 0.38)
-									local blendAlpha = data.IsObstacle and 0.28 or math.clamp(0.32 + (math.min(rawVel.Magnitude, 40) / 130), 0.32, 0.62)
-									rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, blendAlpha)
-								else
-									local currentVel = rootPart.AssemblyLinearVelocity
-									rootPart.AssemblyLinearVelocity = currentVel:Lerp(rawVel, 0.55)
-									local blendAlpha = math.clamp(0.42 + (math.min(rawVel.Magnitude, 40) / 100), 0.42, 0.78)
-									rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, blendAlpha)
-								end
-
-								if data.CurrentState == Enum.HumanoidStateType.Jumping then
-									if humanoid:GetState() ~= Enum.HumanoidStateType.Jumping then
-										humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-									end
-								elseif data.CurrentState == Enum.HumanoidStateType.Freefall then
-									if humanoid:GetState() ~= Enum.HumanoidStateType.Freefall then
-										humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-									end
-								elseif data.CurrentState == Enum.HumanoidStateType.Running then
-									if humanoid:GetState() ~= Enum.HumanoidStateType.Running then
-										humanoid:ChangeState(Enum.HumanoidStateType.Running)
-									end
-								end
-
-								if data.Animations and #data.Animations > 0 then
-									applyRecordedAnimations(data.Animations)
-								end
-							end)
-
-							local stepRate = AERIAL_BOOST_SPEED
-							if targetDurationMinutes and #currentReplaySource > 1 then
-								stepRate = computeReplayStepFromTargetMinutes(currentReplaySource, targetDurationMinutes)
-							else
-								local isAerialTrick = (data.CurrentState == Enum.HumanoidStateType.Jumping or data.CurrentState == Enum.HumanoidStateType.Freefall)
-								stepRate = (isAerialTrick and AERIAL_BOOST_SPEED > 1.0) and AERIAL_BOOST_SPEED or math.max(0.25, AERIAL_BOOST_SPEED)
-							end
-
-							floatIndex = floatIndex + stepRate
-							currentReplayIndex = math.floor(floatIndex + 0.5)
-						end
-					end
-				end
-
-				if not isPlaying or trialExpired then break end
-
-				if isLoopActive then
-					stopReplayAnimations()
-					if rootPart and #currentReplaySource > 0 then
-						rootPart.CFrame = currentReplaySource[#currentReplaySource].CFrame
-					end
-					task.wait(0.1)
-					triggerBasecampReset()
-					task.wait(0.4)
-					floatIndex = 1
-					if rootPart and #currentReplaySource > 0 then
-						rootPart.CFrame = currentReplaySource[1].CFrame
-					end
-					task.wait(0.1)
-				else
-					break
-				end
-			end
-
-			stopReplayAnimations()
-			if not isPaused and not trialExpired then
-				pcall(function()
-					if humanoid then humanoid:ChangeState(Enum.HumanoidStateType.Running) end
-				end)
-				isPlaying = false
-				btnPause.Text = "PAUSE / RESUME"
-				setFloatingActiveVisual("replay", false, "REPLAY\n[ON]", "REPLAY\n[OFF]", Color3.fromRGB(16, 185, 129))
-			end
-		end)
-	end
-
 	--------------------------------------------------------------------
-	-- KONEKSI TOMBOL
+	-- KONEKSI TOMBOL MENU
 	--------------------------------------------------------------------
 	btnHide.MouseButton1Click:Connect(function()
 		mainFrame.Visible = false
@@ -2613,130 +2854,12 @@ local function startMotionCoreV3()
 		screenGui:Destroy()
 	end)
 
-	btnRecord.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		if isRecording then
-			isRecording = false
-			btnRecord.Text = "RECORD GERAKAN"
-
-			if isPatching then
-				isPatching = false
-				local finalMerged = {}
-				for _, f in ipairs(patcholdData) do
-					table.insert(finalMerged, f)
-				end
-				for _, f in ipairs(recordedData) do
-					table.insert(finalMerged, f)
-				end
-				recordedData = finalMerged
-			end
-
-			recordingSlots[activeSlotIndex] = recordedData
-			if #recordedData >= 2 then
-				runRouteAndSpeedAnalysis(recordedData)
-			end
-			updateSlotUI()
-			setFloatingActiveVisual("rec", false, "REC\n[ON]", "REC\n[OFF]", Color3.fromRGB(239, 68, 68))
-			return
-		end
-		if isPlaying or isRollingBack or isPatching then return end
-		isRecording = true
-		btnRecord.Text = "● STOP REKAMAN"
-		setFloatingActiveVisual("rec", true, "REC\n[ON]", "REC\n[OFF]", Color3.fromRGB(239, 68, 68))
-	end)
-
-	btnReplay.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		if isRecording or isRollingBack or #recordedData == 0 then return end
-		if isPlaying then isPlaying = false; task.wait(0.1) end
-		local nearestIdx = findNearestFrameIndex(recordedData)
-		pcall(function()
-			rootPart.CFrame = recordedData[nearestIdx].CFrame
-		end)
-		task.wait(0.1)
-		startReplayLoop(recordedData, nearestIdx)
-	end)
-
-	btnPause.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		if not isPlaying or #currentReplaySource == 0 then return end
-		isPaused = not isPaused
-		if isPaused then
-			btnPause.Text = "RESUME (NEAREST)"
-			stopReplayAnimations()
-		else
-			btnPause.Text = "PAUSE"
-			local nearestIdx = findNearestFrameIndex(currentReplaySource)
-			floatIndex = nearestIdx
-			currentReplayIndex = nearestIdx
-			if recordedData[nearestIdx] then
-				pcall(function()
-					rootPart.CFrame = recordedData[nearestIdx].CFrame
-				end)
-			end
-		end
-		setFloatingActiveVisual("pause", isPaused, "PAUSED\n[ON]", "PAUSE\n[OFF]", Color3.fromRGB(245, 158, 11))
-	end)
-
-	btnStepback.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		if isRecording or isPlaying or isRollingBack or #recordedData == 0 then return end
-		isRollingBack = true
-		local stepCount = math.min(45, #recordedData)
-		for _ = 1, stepCount do
-			local lastIndex = #recordedData
-			if lastIndex > 0 then
-				local data = recordedData[lastIndex]
-				if data.VisualPart and data.VisualPart.Parent then
-					data.VisualPart:Destroy()
-					local idx = table.find(visualParts, data.VisualPart)
-					if idx then table.remove(visualParts, idx) end
-				end
-				table.remove(recordedData, lastIndex)
-			end
-		end
-		recordingSlots[activeSlotIndex] = recordedData
-		if #recordedData > 0 then
-			pcall(function()
-				rootPart.CFrame = recordedData[#recordedData].CFrame
-			end)
-		end
-		updateSlotUI()
-		isRollingBack = false
-	end)
-
-	btnMirage.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		if isRecording or isRollingBack or #recordingSlots == 0 then return end
-
-		local mergedData = {}
-		for _, slotContent in ipairs(recordingSlots) do
-			for _, frameData in ipairs(slotContent) do
-				table.insert(mergedData, {
-					CFrame = frameData.CFrame,
-					Position = frameData.Position,
-					RawVelocity = frameData.RawVelocity,
-					CurrentState = frameData.CurrentState,
-					IsObstacle = frameData.IsObstacle,
-					ObstaclePos = frameData.ObstaclePos,
-					Animations = frameData.Animations,
-					VisualPart = nil
-				})
-			end
-		end
-
-		if #mergedData == 0 then return end
-
-		table.insert(recordingSlots, mergedData)
-		activeSlotIndex = #recordingSlots
-		recordedData = recordingSlots[activeSlotIndex]
-		runRouteAndSpeedAnalysis(recordedData)
-		updateSlotUI()
-
-		if isPlaying then isPlaying = false; task.wait(0.1) end
-		local nearestIdx = findNearestFrameIndex(recordedData)
-		startReplayLoop(recordedData, nearestIdx)
-	end)
+	btnRecord.MouseButton1Click:Connect(actionToggleRecord)
+	btnReplay.MouseButton1Click:Connect(actionToggleReplay)
+	btnPause.MouseButton1Click:Connect(actionTogglePause)
+	btnStepback.MouseButton1Click:Connect(actionStepback)
+	btnMirage.MouseButton1Click:Connect(actionToggleMirage)
+	btnNextSlot.MouseButton1Click:Connect(actionNextSlot)
 
 	btnAddSlot.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
@@ -2745,16 +2868,6 @@ local function startMotionCoreV3()
 		activeSlotIndex = #recordingSlots
 		recordedData = recordingSlots[activeSlotIndex]
 		clearVisualRoute()
-		updateSlotUI()
-	end)
-
-	btnNextSlot.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		if isRecording or isPlaying or #recordingSlots == 0 then return end
-		activeSlotIndex = (activeSlotIndex % #recordingSlots) + 1
-		recordedData = recordingSlots[activeSlotIndex] or {}
-		clearVisualRoute()
-		if #recordedData > 0 then runRouteAndSpeedAnalysis(recordedData) end
 		updateSlotUI()
 	end)
 
@@ -2780,7 +2893,7 @@ local function startMotionCoreV3()
 			targetDurationMinutes = nil
 			AERIAL_BOOST_SPEED = val
 			aerialBoostInputBox.Text = tostring(val)
-			setFloatingActiveVisual("speed", true, "SPD\n" .. tostring(AERIAL_BOOST_SPEED), "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
+			setFloatingActiveVisual("speed", val > 1.0, "SPD\n" .. tostring(AERIAL_BOOST_SPEED) .. "x", "SPD\n1.0x", Color3.fromRGB(52, 211, 153))
 		else
 			aerialBoostInputBox.Text = tostring(AERIAL_BOOST_SPEED)
 		end
@@ -2808,7 +2921,7 @@ local function startMotionCoreV3()
 			mins, totalDist, estSec, stepRate
 		)
 		configInfoLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
-		setFloatingActiveVisual("speed", true, string.format("SPD\n%.2fx", stepRate), "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
+		setFloatingActiveVisual("speed", true, string.format("SPD\n%.2fx", stepRate), "SPD\n1.0x", Color3.fromRGB(52, 211, 153))
 	end)
 
 	btnClearMinutes.MouseButton1Click:Connect(function()
@@ -2820,14 +2933,7 @@ local function startMotionCoreV3()
 		configInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 	end)
 
-	btnDoubleJump.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		isDoubleJumpActive = not isDoubleJumpActive
-		canDoubleJump = isDoubleJumpActive
-		btnDoubleJump.Text = isDoubleJumpActive and "DOUBLE JUMP: [ON]" or "DOUBLE JUMP: [OFF]"
-		btnDoubleJump.BackgroundColor3 = isDoubleJumpActive and Color3.fromRGB(168, 85, 247) or Color3.fromRGB(51, 65, 85)
-		setFloatingActiveVisual("djump", isDoubleJumpActive, "2X JUMP\n[ON]", "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247))
-	end)
+	btnDoubleJump.MouseButton1Click:Connect(actionToggleDoubleJump)
 
 	btnDeviceOverride.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
@@ -2923,13 +3029,7 @@ local function startMotionCoreV3()
 		end
 	end)
 
-	btnAntiFall.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		isAntiFallActive = not isAntiFallActive
-		btnAntiFall.Text = isAntiFallActive and "ANTI JATUH OBSTACLE: [ON]" or "ANTI JATUH OBSTACLE: [OFF]"
-		btnAntiFall.BackgroundColor3 = isAntiFallActive and Color3.fromRGB(16, 185, 129) or Color3.fromRGB(51, 65, 85)
-		setFloatingActiveVisual("antifall", isAntiFallActive, "ANTI FALL\n[ON]", "ANTI FALL\n[OFF]", Color3.fromRGB(16, 185, 129))
-	end)
+	btnAntiFall.MouseButton1Click:Connect(actionToggleAntiFall)
 
 	btnFixRun.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
@@ -3024,26 +3124,7 @@ local function startMotionCoreV3()
 		refreshServerPlayerList()
 	end)
 
-	btnTpTarget.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() then return end
-		if not selectedTargetPlayer then
-			tpStatusLbl.Text = "Pilih dulu salah satu player di daftar bawah!"
-			tpStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
-			return
-		end
-		local targetChar = selectedTargetPlayer.Character
-		local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
-		if rootPart and targetRoot then
-			pcall(function()
-				rootPart.CFrame = targetRoot.CFrame + Vector3.new(0, 2.5, 0)
-			end)
-			tpStatusLbl.Text = "Teleport ke @" .. selectedTargetPlayer.Name .. " berhasil."
-			tpStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
-		else
-			tpStatusLbl.Text = "Karakter @" .. selectedTargetPlayer.Name .. " belum siap / sudah keluar."
-			tpStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
-		end
-	end)
+	btnTpTarget.MouseButton1Click:Connect(teleportToTargetPlayerFar)
 
 	Players.PlayerAdded:Connect(refreshServerPlayerList)
 	Players.PlayerRemoving:Connect(function(leftPlr)
@@ -3141,4 +3222,4 @@ local function startMotionCoreV3()
 	refreshFileListUI(true)
 end
 
-showKeyInputGate(startMotionCoreV3)
+showKeyInputGate(startMotionCoreV4)
