@@ -19,10 +19,10 @@ local REPO_TAG = "RGN_RELEASE_1"
 
 -- ======================================================================
 -- KONFIGURASI ONLINE GITHUB (TANPA FOLDER LOKAL DELTA)
--- 1. LIST_JSON_URL mengambil array ["map.json", ...] dari GitHub (cabang utama).
+-- 1. LIST_JSON_URL mengambil array ["map.json", ...] dari GitHub.
 -- 2. Saat nama map diklik, rute diunduh langsung dari RELEASE_DOWNLOAD_BASE .. namaFile.
 -- ======================================================================
-local LIST_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/utama/List.json"
+local LIST_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/List.json"
 local RELEASE_DOWNLOAD_BASE = "https://github.com/ragnarokoper-afk/Scriptfree/releases/download/Peta/"
 local CONFIG_JSON_URL = "" -- Opsional: isi raw URL Config.json jika ingin cek "aktif" & "pesan_sambutan"
 
@@ -525,6 +525,22 @@ local function _0xStartMotionCore()
 
 	local _0xIsFixRunActive = false
 	local _0xLockedMoveDir = nil
+
+	local _0xFallbackMapList = {
+		"abysalv2.json", "amarta.json", "arunika.json", "asbung.json",
+		"asco.json", "astrael.json", "bloodblue.json", "Breesky.json",
+		"capt.json", "chy.json", "ciaa.json", "cymora.json",
+		"derace.json", "diablorace.json", "dini.json", "dragon.json",
+		"Dranix.json", "fiher.json", "gfriend.json", "glacier.json",
+		"glitch.json", "gloryes.json", "habegnaga.json", "jamaica.json",
+		"jawara.json", "jk.json", "loyalty.json", "lunexa.json",
+		"luxyra.json", "MONOCROME.json", "monolith.json", "montel.json",
+		"mount.anikal.json", "mumbula.json", "nom.obstacle.json", "pika.json",
+		"piknik.json", "punspar.json", "revil.json", "runners.json",
+		"RYL.json", "SANTUY.json", "SEVENOCEAN.OBSTACLE.json", "shinobi.json",
+		"sica.json", "sivoria.json", "soreya.json", "SPECTRAL.json",
+		"STARSIX.json", "suna.json", "victory.json"
+	}
 
 	local function _0xComputeFlatCharForward()
 		if not _0xRoot then return Vector3.zAxis * -1 end
@@ -1103,33 +1119,93 @@ local function _0xStartMotionCore()
 	end
 
 	local function _0xParseJSON(_0xStr)
-		local _0xSucc, _0xRaw = pcall(function() return _0xHttpService:JSONDecode(_0xStr) end)
-		if _0xSucc and type(_0xRaw) == "table" then
-			local _0xParsed = {}
-			local _0xSlot = (_0xRaw[1] and _0xRaw[1][1] and type(_0xRaw[1][1]) == "table") and _0xRaw[1] or _0xRaw
-			for _, _0xItem in ipairs(_0xSlot) do
-				if type(_0xItem) == "table" and type(_0xItem.Position) == "table" and #_0xItem.Position >= 3 then
-					local _0xPos = Vector3.new(_0xItem.Position[1], _0xItem.Position[2], _0xItem.Position[3])
-					local _0xVel = (type(_0xItem.RawVelocity) == "table" and #_0xItem.RawVelocity >= 3)
-						and Vector3.new(_0xItem.RawVelocity[1], _0xItem.RawVelocity[2], _0xItem.RawVelocity[3]) or Vector3.zero
-					local _0xCF = (type(_0xItem.CFrame) == "table" and #_0xItem.CFrame >= 12)
-						and CFrame.new(table.unpack(_0xItem.CFrame)) or CFrame.new(_0xPos)
-					table.insert(_0xParsed, {
-						CFrame = _0xCF,
-						Position = _0xPos,
-						RawVelocity = _0xVel,
-						CurrentState = _0xSafeState(_0xItem.CurrentState),
-						Animations = type(_0xItem.Animations) == "table" and _0xItem.Animations or {},
-					})
-				end
+		if type(_0xStr) ~= "string" or _0xStr == "" then
+			return false
+		end
+
+		local _0xClean = _0xStr:gsub("^\239\187\191", "")
+		local _0xSucc, _0xRaw = pcall(function()
+			return _0xHttpService:JSONDecode(_0xClean)
+		end)
+
+		if not _0xSucc or type(_0xRaw) ~= "table" then
+			return false
+		end
+
+		local _0xFrames = {}
+
+		local function _0xCollectFrames(_0xNode)
+			if type(_0xNode) ~= "table" then return end
+			if type(_0xNode.Position) == "table" and #_0xNode.Position >= 3 then
+				table.insert(_0xFrames, _0xNode)
+				return
 			end
-			if #_0xParsed > 0 then
-				_0xRecordedData = _0xParsed
-				_0xFilterAndSmoothData(_0xRecordedData)
-				_0xCalcSpeed(_0xRecordedData)
-				return true
+			if #_0xNode > 0 then
+				for _, _0xChild in ipairs(_0xNode) do
+					_0xCollectFrames(_0xChild)
+				end
+			elseif type(_0xNode.frames) == "table" then
+				_0xCollectFrames(_0xNode.frames)
+			elseif type(_0xNode.data) == "table" then
+				_0xCollectFrames(_0xNode.data)
 			end
 		end
+
+		_0xCollectFrames(_0xRaw)
+
+		if #_0xFrames == 0 then
+			return false
+		end
+
+		local _0xParsed = {}
+		for _, _0xItem in ipairs(_0xFrames) do
+			local _0xPos = Vector3.new(
+				tonumber(_0xItem.Position[1]) or 0,
+				tonumber(_0xItem.Position[2]) or 0,
+				tonumber(_0xItem.Position[3]) or 0
+			)
+			local _0xVel = Vector3.zero
+			if type(_0xItem.RawVelocity) == "table" and #_0xItem.RawVelocity >= 3 then
+				_0xVel = Vector3.new(
+					tonumber(_0xItem.RawVelocity[1]) or 0,
+					tonumber(_0xItem.RawVelocity[2]) or 0,
+					tonumber(_0xItem.RawVelocity[3]) or 0
+				)
+			end
+
+			local _0xCF = CFrame.new(_0xPos)
+			if type(_0xItem.CFrame) == "table" and #_0xItem.CFrame >= 12 then
+				local _0xNums = {}
+				local _0xAllNum = true
+				for _0xIdx = 1, 12 do
+					local _0xN = tonumber(_0xItem.CFrame[_0xIdx])
+					if not _0xN then
+						_0xAllNum = false
+						break
+					end
+					_0xNums[_0xIdx] = _0xN
+				end
+				if _0xAllNum then
+					_0xCF = CFrame.new(table.unpack(_0xNums))
+				end
+			end
+
+			table.insert(_0xParsed, {
+				CFrame = _0xCF,
+				Position = _0xPos,
+				RawVelocity = _0xVel,
+				CurrentState = _0xSafeState(_0xItem.CurrentState),
+				Animations = type(_0xItem.Animations) == "table" and _0xItem.Animations or {},
+			})
+		end
+
+		if #_0xParsed > 0 then
+			_0xRecordedData = _0xParsed
+			_0xFilterAndSmoothData(_0xRecordedData)
+			_0xCalcSpeed(_0xRecordedData)
+			return true
+		end
+
 		return false
 	end
 
@@ -1318,43 +1394,13 @@ local function _0xStartMotionCore()
 			_0xIsLoadingList = false
 
 			if not _0xOk then
-				local _0xFallbackList = {
-					"abysalv2.json", "amarta.json", "arunika.json", "asbung.json",
-					"asco.json", "astrael.json", "bloodblue.json", "Breesky.json",
-					"capt.json", "chy.json", "ciaa.json", "cymora.json",
-					"derace.json", "diablorace.json", "dini.json", "dragon.json",
-					"Dranix.json", "fiher.json", "gfriend.json", "glacier.json",
-					"glitch.json", "gloryes.json", "habegnaga.json", "jamaica.json",
-					"jawara.json", "jk.json", "loyalty.json", "lunexa.json",
-					"luxyra.json", "MONOCROME.json", "monolith.json", "montel.json",
-					"mount.anikal.json", "mumbula.json", "nom.obstacle.json", "pika.json",
-					"piknik.json", "punspar.json", "revil.json", "runners.json",
-					"RYL.json", "SANTUY.json", "SEVENOCEAN.OBSTACLE.json", "shinobi.json",
-					"sica.json", "sivoria.json", "soreya.json", "SPECTRAL.json",
-					"STARSIX.json", "suna.json", "victory.json"
-				}
-				_0xBuildFileButtons(_0xFallbackList, "Cadangan aktif (Gagal ambil List.json: " .. tostring(_0xRawList) .. ")")
+				_0xBuildFileButtons(_0xFallbackMapList, "Cadangan aktif (Gagal ambil List.json)")
 				return
 			end
 
 			local _0xFileNames = _0xDecodeFileNameList(_0xRawList)
 			if not _0xFileNames or #_0xFileNames == 0 then
-				local _0xFallbackList = {
-					"abysalv2.json", "amarta.json", "arunika.json", "asbung.json",
-					"asco.json", "astrael.json", "bloodblue.json", "Breesky.json",
-					"capt.json", "chy.json", "ciaa.json", "cymora.json",
-					"derace.json", "diablorace.json", "dini.json", "dragon.json",
-					"Dranix.json", "fiher.json", "gfriend.json", "glacier.json",
-					"glitch.json", "gloryes.json", "habegnaga.json", "jamaica.json",
-					"jawara.json", "jk.json", "loyalty.json", "lunexa.json",
-					"luxyra.json", "MONOCROME.json", "monolith.json", "montel.json",
-					"mount.anikal.json", "mumbula.json", "nom.obstacle.json", "pika.json",
-					"piknik.json", "punspar.json", "revil.json", "runners.json",
-					"RYL.json", "SANTUY.json", "SEVENOCEAN.OBSTACLE.json", "shinobi.json",
-					"sica.json", "sivoria.json", "soreya.json", "SPECTRAL.json",
-					"STARSIX.json", "suna.json", "victory.json"
-				}
-				_0xBuildFileButtons(_0xFallbackList, "Cadangan aktif (Format List.json tidak valid)")
+				_0xBuildFileButtons(_0xFallbackMapList, "Cadangan aktif (Format List.json tidak valid)")
 				return
 			end
 
