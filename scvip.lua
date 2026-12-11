@@ -1,9 +1,10 @@
--- [[ HDRX EDITIONS — MOTION CORE V4 (REAL FLOATING TOGGLE + FAR DETECTED PLAYER TP + FULL ORIGINAL FEATURES) ]] --
+-- [[ HDRX EDITIONS — MOTION CORE V5 (PERSISTENT KEY UNTIL EXPIRY + WIDE-JUMP ANTI FALL + MOBILE/PC DEVICE MODE + FULL ORIGINAL LOGIC) ]] --
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 
@@ -160,7 +161,7 @@ local function makeDraggable(frame, handle, onClickCallback)
 end
 
 ------------------------------------------------------------------------
--- 0. WAKTU, EXACT KEY MATCH VIP, AUTO-SAVE SESSION KEY, HANGUS & KICK
+-- 0. WAKTU, EXACT KEY MATCH VIP, PERSISTENT AUTO-LOGIN KEY, HANGUS & KICK
 ------------------------------------------------------------------------
 local function parseHttpDateToEpoch(dateHeader)
 	if type(dateHeader) ~= "string" then return nil end
@@ -353,27 +354,37 @@ local activeExpiresAt = nil
 local activeBoundUid = nil
 local trialExpired = false
 
-local function readSignedJsonFileSafe(filePath)
-	if type(isfile) == "function" and type(readfile) == "function" and isfile(filePath) then
-		local ok, raw = pcall(readfile, filePath)
-		if ok and type(raw) == "string" then
-			local decOk, envelope = pcall(function()
-				return HttpService:JSONDecode(raw)
-			end)
-			if decOk and type(envelope) == "table" and type(envelope.payload) == "table" and type(envelope.checksum) == "string" then
-				local payloadJson = HttpService:JSONEncode(envelope.payload)
-				if envelope.checksum == computeIntegrityChecksum(payloadJson) then
-					return envelope.payload, true
+local function getFolderPath(fileName)
+	return FOLDER_NAME .. "/" .. fileName
+end
+
+local function readSignedJsonFileSafe(fileName)
+	local candidates = { fileName, getFolderPath(fileName) }
+	for _, path in ipairs(candidates) do
+		if type(isfile) == "function" and type(readfile) == "function" and isfile(path) then
+			local ok, raw = pcall(readfile, path)
+			if ok and type(raw) == "string" and raw ~= "" and raw ~= "{}" then
+				local decOk, envelope = pcall(function()
+					return HttpService:JSONDecode(raw)
+				end)
+				if decOk and type(envelope) == "table" and type(envelope.payload) == "table" and type(envelope.checksum) == "string" then
+					local payloadJson = HttpService:JSONEncode(envelope.payload)
+					if envelope.checksum == computeIntegrityChecksum(payloadJson) then
+						return envelope.payload, true
+					end
+					return nil, false
 				end
-				return nil, false
 			end
 		end
 	end
 	return nil, true
 end
 
-local function writeSignedJsonFileSafe(filePath, tbl)
+local function writeSignedJsonFileSafe(fileName, tbl)
 	if type(writefile) == "function" and type(tbl) == "table" then
+		if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(FOLDER_NAME) then
+			pcall(makefolder, FOLDER_NAME)
+		end
 		local payloadJson = HttpService:JSONEncode(tbl)
 		local envelope = {
 			payload = tbl,
@@ -383,17 +394,26 @@ local function writeSignedJsonFileSafe(filePath, tbl)
 			return HttpService:JSONEncode(envelope)
 		end)
 		if encOk and encoded then
-			pcall(writefile, filePath, encoded)
+			pcall(writefile, fileName, encoded)
+			pcall(writefile, getFolderPath(fileName), encoded)
 		end
 	end
 end
 
 local function clearSavedSessionKey()
-	if type(delfile) == "function" and type(isfile) == "function" and isfile(SAVED_KEY_FILE) then
-		pcall(delfile, SAVED_KEY_FILE)
-	elseif type(writefile) == "function" then
-		pcall(writefile, SAVED_KEY_FILE, "{}")
+	local candidates = { SAVED_KEY_FILE, getFolderPath(SAVED_KEY_FILE) }
+	for _, path in ipairs(candidates) do
+		if type(delfile) == "function" and type(isfile) == "function" and isfile(path) then
+			pcall(delfile, path)
+		elseif type(writefile) == "function" then
+			pcall(writefile, path, "{}")
+		end
 	end
+	pcall(function()
+		player:SetAttribute("HDRX_SavedKey", nil)
+		player:SetAttribute("HDRX_SavedExp", nil)
+		player:SetAttribute("HDRX_SavedUid", nil)
+	end)
 end
 
 local function saveActiveSessionKey(key, expAt, uid)
@@ -402,6 +422,11 @@ local function saveActiveSessionKey(key, expAt, uid)
 		expires_at = expAt,
 		user_id = uid,
 	})
+	pcall(function()
+		player:SetAttribute("HDRX_SavedKey", key)
+		player:SetAttribute("HDRX_SavedExp", expAt)
+		player:SetAttribute("HDRX_SavedUid", uid)
+	end)
 end
 
 local function loadKeyStore()
@@ -495,21 +520,46 @@ local function activateAndValidateKey(rawInput)
 end
 
 ------------------------------------------------------------------------
--- 1. MENU INPUT KEY VIP (DENGAN AUTO-LOGIN JIKA KEY MASIH AKTIF)
+-- 1. MENU INPUT KEY VIP (AUTO-LOGIN SAMPAI EXPIRED, MESKI SCRIPT DITUTUP)
 ------------------------------------------------------------------------
-local function showKeyInputGate(onSuccess)
+local function tryAutoLoginSavedKey()
+	if type(activeKey) == "string" and activeKey ~= "" and type(activeExpiresAt) == "number" then
+		if (activeExpiresAt - getTrustedUnixTime()) > 0 then
+			local validMem, key, exp, boundUid = activateAndValidateKey(activeKey)
+			if validMem then
+				activeKey, activeExpiresAt, activeBoundUid = key, exp, boundUid
+				return true
+			end
+		end
+	end
+
 	local saved, validSavedFile = readSignedJsonFileSafe(SAVED_KEY_FILE)
 	if not validSavedFile then
 		clearSavedSessionKey()
 	elseif type(saved) == "table" and type(saved.key) == "string" and saved.key ~= "" then
 		local validSaved, key, exp, boundUid = activateAndValidateKey(saved.key)
 		if validSaved then
-			activeKey = key
-			activeExpiresAt = exp
-			activeBoundUid = boundUid
-			onSuccess()
-			return
+			activeKey, activeExpiresAt, activeBoundUid = key, exp, boundUid
+			return true
 		end
+	end
+
+	local attrKey = player:GetAttribute("HDRX_SavedKey")
+	if type(attrKey) == "string" and attrKey ~= "" then
+		local validAttr, key, exp, boundUid = activateAndValidateKey(attrKey)
+		if validAttr then
+			activeKey, activeExpiresAt, activeBoundUid = key, exp, boundUid
+			return true
+		end
+	end
+
+	return false
+end
+
+local function showKeyInputGate(onSuccess)
+	if tryAutoLoginSavedKey() then
+		onSuccess()
+		return
 	end
 
 	local guiParent = getGuiParent()
@@ -612,7 +662,7 @@ end
 ------------------------------------------------------------------------
 -- 2. SCRIPT UTAMA HDRX EDITIONS
 ------------------------------------------------------------------------
-local function startMotionCoreV4()
+local function startMotionCoreV5()
 	if makefolder and isfolder and not isfolder(FOLDER_NAME) then
 		pcall(makefolder, FOLDER_NAME)
 	end
@@ -656,6 +706,7 @@ local function startMotionCoreV4()
 	local isSmoothReplayActive = true
 	local isDoubleJumpActive = false
 	local isMobilePcOverrideActive = true
+	local spoofedDeviceMode = "MOBILE" -- "MOBILE" atau "PC"
 	local isFpsBoosterActive = false
 	local isAntiFallActive = true
 	local isRecoveringFall = false
@@ -698,11 +749,10 @@ local function startMotionCoreV4()
 	local floatingRegistry = {}
 	local selectedTargetPlayer = nil
 
-	-- Forward declarations agar tombol menu & kotak floating memakai fungsi yang sama
 	local btnRecord, btnReplay, btnPause, btnStepback, btnMirage
 	local btnAddSlot, btnNextSlot, btnDelSlot, slotInfoLbl
 	local aerialBoostInputBox, targetMinutesBox, btnApplyMinutes, btnClearMinutes, configInfoLbl
-	local btnDoubleJump, btnDeviceOverride, btnSmoothReplay, btnVisual, btnLoop, btnCekInfo
+	local btnDoubleJump, btnDeviceOverride, btnDeviceSwitch, btnSmoothReplay, btnVisual, btnLoop, btnCekInfo
 	local btnAntiFall, btnFixRun, btnCutReplace, btnFixLagFrame, btnFpsBoost, btnCleanWmBg, btnResetTotal
 	local tpStatusLbl
 
@@ -737,7 +787,7 @@ local function startMotionCoreV4()
 			pos = pos,
 		}
 		local top = safeObstacleStack[#safeObstacleStack]
-		if not top or (top.pos - pos).Magnitude > 1.75 or math.abs(top.pos.Y - pos.Y) > 1.0 then
+		if not top or (top.pos - pos).Magnitude > 2.5 or math.abs(top.pos.Y - pos.Y) > 1.5 then
 			table.insert(safeObstacleStack, entry)
 			if #safeObstacleStack > 60 then
 				table.remove(safeObstacleStack, 1)
@@ -758,7 +808,8 @@ local function startMotionCoreV4()
 		local rayParams = RaycastParams.new()
 		rayParams.FilterType = Enum.RaycastFilterType.Exclude
 		rayParams.FilterDescendantsInstances = { character }
-		local hit = workspace:Raycast(rootPart.Position, Vector3.new(0, -4.4, 0), rayParams)
+		-- Jangkauan raycast diperluas ke bawah agar pijakan / loncatan jauh di atas obstacle tetap terdeteksi aman
+		local hit = workspace:Raycast(rootPart.Position, Vector3.new(0, -14, 0), rayParams)
 		return (hit ~= nil and hit.Instance ~= nil and hit.Instance.CanCollide)
 	end
 
@@ -946,22 +997,50 @@ local function startMotionCoreV4()
 	end
 
 	--------------------------------------------------------------------
-	-- OVERRIDE DETEKSI PC/HP (KEKAL TOUCH + KEYBOARD FISIK) & FPS BOOSTER
+	-- MODE PERANGKAT (MOBILE / PC) + OVERRIDE TOUCH & KEYBOARD FISIK
 	--------------------------------------------------------------------
-	local function applyMobilePcTouchOverride()
-		if not isMobilePcOverrideActive then return end
+	local function syncDevicePlatformSignals()
 		pcall(function()
-			local pGui = player:FindFirstChild("PlayerGui")
-			if pGui then
-				local touchGui = pGui:FindFirstChild("TouchGui")
-				if touchGui and touchGui:IsA("ScreenGui") then
-					touchGui.Enabled = true
+			local isPcMode = (spoofedDeviceMode == "PC")
+			player:SetAttribute("DeviceType", isPcMode and "PC" or "Mobile")
+			player:SetAttribute("IsMobile", not isPcMode)
+			player:SetAttribute("IsPC", isPcMode)
+
+			if isMobilePcOverrideActive then
+				local pGui = player:FindFirstChild("PlayerGui")
+				if pGui then
+					local touchGui = pGui:FindFirstChild("TouchGui")
+					if touchGui and touchGui:IsA("ScreenGui") then
+						touchGui.Enabled = true
+					end
+				end
+				if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter and spoofedDeviceMode == "MOBILE" then
+					UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 				end
 			end
-			if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-				UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+
+			if hookmetamethod and getnamecallmethod then
+				if not player:GetAttribute("HDRX_DeviceHookApplied") then
+					player:SetAttribute("HDRX_DeviceHookApplied", true)
+					local oldNamecall
+					oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+						local method = getnamecallmethod()
+						if self == UserInputService and (method == "GetPlatform" or method == "GetLastInputType") then
+							if spoofedDeviceMode == "PC" then
+								return method == "GetPlatform" and Enum.Platform.Windows or Enum.UserInputType.Keyboard
+							else
+								return method == "GetPlatform" and Enum.Platform.Android or Enum.UserInputType.Touch
+							end
+						end
+						return oldNamecall(self, ...)
+					end)
+				end
 			end
 		end)
+	end
+
+	local function applyMobilePcTouchOverride()
+		syncDevicePlatformSignals()
 	end
 
 	local function applyFixLagAndFpsBooster()
@@ -1222,7 +1301,6 @@ local function startMotionCoreV4()
 			local destCf = targetRoot.CFrame * CFrame.new(0, 2.5, -5.5)
 			local totalDist = (destCf.Position - originPos).Magnitude
 
-			-- Relay perpindahan jarak jauh bertahap agar terdeteksi game / checkpoint / streaming
 			local relaySteps = math.clamp(math.ceil(totalDist / 180), 3, 12)
 			for s = 1, relaySteps do
 				if not rootPart or not targetRoot or not targetRoot.Parent then break end
@@ -1239,7 +1317,6 @@ local function startMotionCoreV4()
 				task.wait(0.05)
 			end
 
-			-- Kunci posisi akhir tepat di dekat target player & beri impuls kecil agar terdeteksi
 			for _ = 1, 3 do
 				if not rootPart or not targetRoot or not targetRoot.Parent then break end
 				local finalDest = targetRoot.CFrame * CFrame.new(0, 2.5, -5.0)
@@ -1266,7 +1343,7 @@ local function startMotionCoreV4()
 	end
 
 	--------------------------------------------------------------------
-	-- ANTI JATUH KE OBSTACLE SEBELUMNYA (MUNDUR BERTAHAP SAMPAI AMAN)
+	-- ANTI JATUH KE OBSTACLE SEBELUMNYA (TOLERANSI LONCATAN JAUH DIPERLUAS)
 	--------------------------------------------------------------------
 	local function recoverToSafeObstacle()
 		if not isAntiFallActive or isRecoveringFall or not rootPart or not humanoid then return end
@@ -1306,7 +1383,7 @@ local function startMotionCoreV4()
 						currentReplayIndex = math.floor(floatIndex + 0.5)
 					end
 
-					task.wait(0.18)
+					task.wait(0.22)
 					if isCharacterGroundedOnObstacle() then
 						recovered = true
 						break
@@ -1679,11 +1756,11 @@ local function startMotionCoreV4()
 		if currentVal <= 1.0 then
 			AERIAL_BOOST_SPEED = 1.15
 			if aerialBoostInputBox then aerialBoostInputBox.Text = "1.15" end
-			setFloatingActiveVisual("speed", true, "SPD\n1.15x", "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
+			setFloatingActiveVisual("speed", true, "SPD\n1.15x", "SPD\n1.0x", Color3.fromRGB(52, 211, 153))
 		else
 			AERIAL_BOOST_SPEED = 1.0
 			if aerialBoostInputBox then aerialBoostInputBox.Text = "1.0" end
-			setFloatingActiveVisual("speed", false, "SPD\n1.15x", "SPD\n[OFF]", Color3.fromRGB(52, 211, 153))
+			setFloatingActiveVisual("speed", false, "SPD\n1.15x", "SPD\n1.0x", Color3.fromRGB(52, 211, 153))
 		end
 	end
 
@@ -1893,7 +1970,7 @@ local function startMotionCoreV4()
 	end
 
 	local pageRecorder   = createScrollTab(240)
-	local pagePengaturan = createScrollTab(300)
+	local pagePengaturan = createScrollTab(320)
 	local pageSaveLoad   = createScrollTab(330)
 	local pageFixBug     = createScrollTab(260)
 	local pageTeleport   = createScrollTab(260)
@@ -2001,7 +2078,7 @@ local function startMotionCoreV4()
 	end
 
 	--------------------------------------------------------------------
-	-- TAB 1: RECORDER (FLOATING BOX MENJALANKAN FUNGSI ASLI LANGSUNG)
+	-- TAB 1: RECORDER
 	--------------------------------------------------------------------
 	btnRecord = createActionButton(pageRecorder, "RECORD GERAKAN", Color3.fromRGB(239, 68, 68), 6, 4, 252, 26)
 	createFloatToggleBtn(pageRecorder, 6, 260, function(state)
@@ -2108,7 +2185,8 @@ local function startMotionCoreV4()
 		setFloatingActiveVisual("djump", isDoubleJumpActive, "2X JUMP\n[ON]", "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247))
 	end)
 
-	btnDeviceOverride = createActionButton(pagePengaturan, "PC/HP OVERRIDE (TOUCH+KB): [ON]", Color3.fromRGB(14, 165, 233), 86, 4, 300, 24)
+	btnDeviceSwitch   = createActionButton(pagePengaturan, "PERANGKAT: [MOBILE]", Color3.fromRGB(16, 185, 129), 86, 4, 148, 24)
+	btnDeviceOverride = createActionButton(pagePengaturan, "TOUCH+KB OVERRIDE: [ON]", Color3.fromRGB(14, 165, 233), 86, 156, 148, 24)
 	btnSmoothReplay   = createActionButton(pagePengaturan, "SMOOTH REPLAY: [ON]", Color3.fromRGB(16, 185, 129), 114, 4, 148, 24)
 	btnVisual         = createActionButton(pagePengaturan, "VISUAL RUTE: [ON]", Color3.fromRGB(51, 65, 85), 114, 156, 148, 24)
 	btnLoop           = createActionButton(pagePengaturan, "AUTO LOOP: [OFF]", Color3.fromRGB(51, 65, 85), 142, 4, 148, 24)
@@ -2119,7 +2197,7 @@ local function startMotionCoreV4()
 	configInfoLbl.Size = UDim2.new(0, 300, 0, 62)
 	configInfoLbl.Position = UDim2.new(0, 4, 0, 170)
 	configInfoLbl.BackgroundTransparency = 1
-	configInfoLbl.Text = "@" .. player.Name .. " | UID: " .. tostring(player.UserId)
+	configInfoLbl.Text = "@" .. player.Name .. " | UID: " .. tostring(player.UserId) .. " | Mode: " .. spoofedDeviceMode
 	configInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 	configInfoLbl.Font = Enum.Font.Gotham
 	configInfoLbl.TextSize = 8
@@ -2238,7 +2316,7 @@ local function startMotionCoreV4()
 	fixBugDesc.Size = UDim2.new(0, 300, 0, 88)
 	fixBugDesc.Position = UDim2.new(0, 4, 0, 120)
 	fixBugDesc.BackgroundTransparency = 1
-	fixBugDesc.Text = "• ANTI JATUH OBSTACLE: Kembalikan ke obstacle sebelumnya dan mundurkan terus jika masih jatuh hingga aman.\n• FIX RUN: Gerak lurus aman ke arah kamera.\n• FIX LAG / FPS BOOSTER / HAPUS WM & BG: Optimasi performa & layar."
+	fixBugDesc.Text = "• ANTI JATUH OBSTACLE: Toleransi loncatan jauh diperluas, pulih ke obstacle sebelumnya & mundurkan bertahap jika masih jatuh.\n• FIX RUN: Gerak lurus aman ke arah kamera.\n• FIX LAG / FPS BOOSTER / HAPUS WM & BG: Optimasi performa & layar."
 	fixBugDesc.TextColor3 = Color3.fromRGB(148, 163, 184)
 	fixBugDesc.Font = Enum.Font.Gotham
 	fixBugDesc.TextSize = 8
@@ -2825,7 +2903,7 @@ local function startMotionCoreV4()
 	end)
 
 	--------------------------------------------------------------------
-	-- KONEKSI TOMBOL MENU
+	-- KONEKSI TOMBOL MENU (TUTUP/CLOSE TETAP MENJAGA KEY TERSIMPAN)
 	--------------------------------------------------------------------
 	btnHide.MouseButton1Click:Connect(function()
 		mainFrame.Visible = false
@@ -2845,6 +2923,9 @@ local function startMotionCoreV4()
 		isAntiFallActive = false
 		stopReplayAnimations()
 		clearVisualRoute()
+		if activeKey and activeExpiresAt and getRemainingSeconds() > 0 then
+			saveActiveSessionKey(activeKey, activeExpiresAt, activeBoundUid or player.UserId)
+		end
 		if humanoid then humanoid.WalkSpeed = 16 end
 		if recordLoopConn then recordLoopConn:Disconnect() end
 		if heartbeatConn then heartbeatConn:Disconnect() end
@@ -2935,10 +3016,20 @@ local function startMotionCoreV4()
 
 	btnDoubleJump.MouseButton1Click:Connect(actionToggleDoubleJump)
 
+	btnDeviceSwitch.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		spoofedDeviceMode = (spoofedDeviceMode == "MOBILE") and "PC" or "MOBILE"
+		btnDeviceSwitch.Text = "PERANGKAT: [" .. spoofedDeviceMode .. "]"
+		btnDeviceSwitch.BackgroundColor3 = (spoofedDeviceMode == "PC") and Color3.fromRGB(139, 92, 246) or Color3.fromRGB(16, 185, 129)
+		syncDevicePlatformSignals()
+		configInfoLbl.Text = "Mode perangkat diubah ke: " .. spoofedDeviceMode .. " | @" .. player.Name
+		configInfoLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
+	end)
+
 	btnDeviceOverride.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
 		isMobilePcOverrideActive = not isMobilePcOverrideActive
-		btnDeviceOverride.Text = isMobilePcOverrideActive and "PC/HP OVERRIDE (TOUCH+KB): [ON]" or "PC/HP OVERRIDE (TOUCH+KB): [OFF]"
+		btnDeviceOverride.Text = isMobilePcOverrideActive and "TOUCH+KB OVERRIDE: [ON]" or "TOUCH+KB OVERRIDE: [OFF]"
 		btnDeviceOverride.BackgroundColor3 = isMobilePcOverrideActive and Color3.fromRGB(14, 165, 233) or Color3.fromRGB(51, 65, 85)
 		applyMobilePcTouchOverride()
 	end)
@@ -2974,7 +3065,7 @@ local function startMotionCoreV4()
 		local uid = activeBoundUid or player.UserId
 		configInfoLbl.Text = "Sisa: " .. formatHMS(rem)
 			.. " | Exp: " .. formatWIB(activeExpiresAt)
-			.. "\nAkun: @" .. player.Name .. " | UID: " .. tostring(uid)
+			.. "\nAkun: @" .. player.Name .. " | UID: " .. tostring(uid) .. " | " .. spoofedDeviceMode
 	end)
 
 	btnSaveFile.MouseButton1Click:Connect(function()
@@ -3153,9 +3244,10 @@ local function startMotionCoreV4()
 			if enforceTrialOrKick() then return end
 		end
 
+		-- Anti jatuh dengan jangkauan toleransi loncatan jauh yang lebih luas
 		if isAntiFallActive and not isRecoveringFall and rootPart and humanoid and humanoid.Health > 0 then
 			antiFallAcc = antiFallAcc + stepDt
-			if antiFallAcc >= 0.08 then
+			if antiFallAcc >= 0.1 then
 				antiFallAcc = 0
 				if isCharacterGroundedOnObstacle() then
 					local idxHint = isPlaying and currentReplayIndex or #recordedData
@@ -3163,9 +3255,10 @@ local function startMotionCoreV4()
 				else
 					local anchorPos = lastSafeObstacleCFrame and lastSafeObstacleCFrame.Position or nil
 					local velY = rootPart.AssemblyLinearVelocity.Y
-					local droppedBelowAnchor = anchorPos and (rootPart.Position.Y < anchorPos.Y - 7.5) and (velY < -10)
-					local severeFreefallDrop = (velY < -48) and (#safeObstacleStack > 0 or lastSafeObstacleCFrame ~= nil)
-					if droppedBelowAnchor or severeFreefallDrop then
+					-- Hanya pulih bila jatuh jauh ke bawah (lebih dari 24 stud dari anchor & turun deras) atau jatuh bebas ekstrem
+					local droppedFarBelowAnchor = anchorPos and (rootPart.Position.Y < anchorPos.Y - 24) and (velY < -18)
+					local severeFreefallDrop = (velY < -78) and (#safeObstacleStack > 0 or lastSafeObstacleCFrame ~= nil)
+					if droppedFarBelowAnchor or severeFreefallDrop then
 						recoverToSafeObstacle()
 					end
 				end
@@ -3216,10 +3309,11 @@ local function startMotionCoreV4()
 		end
 	end)
 
+	syncDevicePlatformSignals()
 	table.insert(recordingSlots, {})
 	updateSlotUI()
 	refreshServerPlayerList()
 	refreshFileListUI(true)
 end
 
-showKeyInputGate(startMotionCoreV4)
+showKeyInputGate(startMotionCoreV5)
