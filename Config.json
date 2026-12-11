@@ -1,1 +1,9 @@
 
+
+{
+  "nama_script": "Motion Core VIP",
+  "versi": "2.0",
+  "aktif": true,
+  "pesan_sambutan": "Koneksi JSON berhasil!",
+  "script_utama": ""
+}
