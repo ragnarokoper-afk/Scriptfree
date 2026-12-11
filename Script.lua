@@ -422,7 +422,7 @@ local function _0xShowKeyInputGate(_0xOnSuccess)
 end
 
 ------------------------------------------------------------------------
--- 2. SCRIPT UTAMA MOTION CORE HDRX (CUSTOM RELEASE CATALOG + REPLAY + FIX RUN)
+-- 2. SCRIPT UTAMA MOTION CORE HDRX (LIST.JSON + CONFIG.JSON + REPLAY + FIX RUN)
 ------------------------------------------------------------------------
 local function _0xStartMotionCore()
 	local _0xSpec = _0xGetActiveTierSpec()
@@ -443,9 +443,6 @@ local function _0xStartMotionCore()
 	local _0xMapCatalog = {
 		{ label = "Map Contoh 1", file = "map_contoh_1.json" },
 		{ label = "Map Contoh 2", file = "map_contoh_2.json" },
-		-- Tambahkan atau edit daftar map yang ingin ditampilkan di menu di bawah ini:
-		-- { label = "Nama Map Custom", file = "nama_file_di_release_V3_0.json" },
-		-- { label = "Map URL Langsung", url = "https://.../file_custom.json" },
 	}
 
 	local _0xRawJsonCache = {}
@@ -461,6 +458,8 @@ local function _0xStartMotionCore()
 	local _0xFloatIdx = 1
 	local _0xReplayAnimTracks = {}
 	local _0xSpeedMult = 1.0
+	local _0xSpeedCycle = { 1.0, 1.25, 1.5, 2.0 }
+	local _0xSpeedIdx = 1
 
 	local _0xMoveThresh = 0.8
 	local _0xAvgSpeed = 16
@@ -559,6 +558,9 @@ local function _0xStartMotionCore()
 	local _0xGui
 	local _0xTrialLbl
 	local _0xStatusLbl
+	local _0xBtnLoop
+	local _0xBtnFixRun
+	local _0xBtnSpeed
 	local _0xHeartbeatConn
 	local _0xRenderConn
 
@@ -997,9 +999,9 @@ local function _0xStartMotionCore()
 	local _0xBtnPlay    = _0xCreateBtn(_0xContent, "▶️ PLAY REPLAY", Color3.fromRGB(6, 214, 160), 138, 0, 260, 26)
 	local _0xBtnPause   = _0xCreateBtn(_0xContent, "⏸ PAUSE REPLAY", Color3.fromRGB(255, 183, 3), 168, 0, 127, 26)
 	_0xBtnPause.TextColor3 = Color3.fromRGB(20, 20, 25)
-	local _0xBtnLoop    = _0xCreateBtn(_0xContent, "🔁 AUTO LOOP: [OFF]", Color3.fromRGB(60, 60, 75), 168, 133, 127, 26)
-	local _0xBtnFixRun  = _0xCreateBtn(_0xContent, "🏃 FIX RUN: [OFF]", Color3.fromRGB(60, 60, 75), 198, 0, 260, 26)
-	local _0xBtnSpeed   = _0xCreateBtn(_0xContent, "⚡ SPEED: 1.0x", Color3.fromRGB(114, 9, 183), 228, 0, 127, 24)
+	_0xBtnLoop        = _0xCreateBtn(_0xContent, "🔁 AUTO LOOP: [OFF]", Color3.fromRGB(60, 60, 75), 168, 133, 127, 26)
+	_0xBtnFixRun      = _0xCreateBtn(_0xContent, "🏃 FIX RUN: [OFF]", Color3.fromRGB(60, 60, 75), 198, 0, 260, 26)
+	_0xBtnSpeed       = _0xCreateBtn(_0xContent, "⚡ SPEED: 1.0x", Color3.fromRGB(114, 9, 183), 228, 0, 127, 24)
 	local _0xBtnCekInfo = _0xCreateBtn(_0xContent, "⏱ CEK WAKTU & UID", Color3.fromRGB(255, 183, 3), 228, 133, 127, 24)
 	_0xBtnCekInfo.TextColor3 = Color3.fromRGB(15, 15, 20)
 
@@ -1035,6 +1037,37 @@ local function _0xStartMotionCore()
 			.. "\nAkun: @" .. _0xPlayer.Name .. " | UID: " .. tostring(_0xBoundUid)
 		_0xStatusLbl.TextColor3 = Color3.fromRGB(0, 212, 255)
 	end)
+
+	local function _0xSyncLoopVisual()
+		if not _0xBtnLoop then return end
+		_0xBtnLoop.Text = _0xIsLoopActive and "🔁 AUTO LOOP: [ON]" or "🔁 AUTO LOOP: [OFF]"
+		_0xBtnLoop.BackgroundColor3 = _0xIsLoopActive and Color3.fromRGB(114, 9, 183) or Color3.fromRGB(60, 60, 75)
+	end
+
+	local function _0xSyncFixRunVisual()
+		if not _0xBtnFixRun then return end
+		if _0xIsFixRunActive then
+			_0xLockedMoveDir = _0xComputeFlatCharForward()
+			_0xBtnFixRun.Text = "🏃 FIX RUN: [ON]"
+			_0xBtnFixRun.BackgroundColor3 = Color3.fromRGB(46, 196, 182)
+			if _0xHumanoid then
+				_0xHumanoid.WalkSpeed = 22
+			end
+		else
+			_0xLockedMoveDir = nil
+			_0xBtnFixRun.Text = "🏃 FIX RUN: [OFF]"
+			_0xBtnFixRun.BackgroundColor3 = Color3.fromRGB(60, 60, 75)
+			if _0xHumanoid then
+				_0xHumanoid.WalkSpeed = 16
+				_0xHumanoid:Move(Vector3.zero, false)
+			end
+		end
+	end
+
+	local function _0xSyncSpeedVisual()
+		if not _0xBtnSpeed then return end
+		_0xBtnSpeed.Text = "⚡ SPEED: " .. tostring(_0xSpeedMult) .. "x"
+	end
 
 	local function _0xSafeState(_0xVal)
 		if type(_0xVal) == "number" then
@@ -1103,37 +1136,70 @@ local function _0xStartMotionCore()
 		return false, tostring(_0xRes2 or _0xRes or "HttpGet gagal")
 	end
 
-	local function _0xBuildReleaseMapList()
+	local function _0xFetchJsonRemote(_0xUrl)
+		local _0xBustUrl = _0xUrl .. (_0xUrl:find("?", 1, true) and "&" or "?") .. "t=" .. tostring(os.time())
+		local _0xOk, _0xBody = _0xHttpGetSafe(_0xBustUrl)
+		if not _0xOk then
+			_0xOk, _0xBody = _0xHttpGetSafe(_0xUrl)
+		end
+		if not _0xOk then
+			return nil, tostring(_0xBody)
+		end
+		_0xBody = _0xBody:gsub("^\239\187\191", "")
+		local _0xDecOk, _0xDecoded = pcall(function()
+			return _0xHttpService:JSONDecode(_0xBody)
+		end)
+		if not _0xDecOk or type(_0xDecoded) ~= "table" then
+			return nil, "JSON tidak valid"
+		end
+		return _0xDecoded, nil
+	end
+
+	local function _0xNormalizeMapEntries(_0xRawEntries, _0xBaseUrl)
 		local _0xFound = {}
 		local _0xSeen = {}
+		local _0xEffectiveBase = (type(_0xBaseUrl) == "string" and _0xBaseUrl ~= "") and _0xBaseUrl or _0xReleaseBaseUrl
+		if _0xEffectiveBase:sub(-1) ~= "/" then
+			_0xEffectiveBase = _0xEffectiveBase .. "/"
+		end
 
-		for _, _0xEntry in ipairs(_0xMapCatalog or {}) do
-			if type(_0xEntry) == "table" then
-				local _0xRawFile = type(_0xEntry.file) == "string" and _0xEntry.file:match("^%s*(.-)%s*$") or ""
-				local _0xRawUrl = type(_0xEntry.url) == "string" and _0xEntry.url:match("^%s*(.-)%s*$") or ""
+		for _, _0xEntry in ipairs(_0xRawEntries or {}) do
+			local _0xRawFile = ""
+			local _0xRawUrl = ""
+			local _0xLabel = ""
 
-				if _0xRawFile ~= "" and not _0xRawFile:lower():match("%.json$") then
-					_0xRawFile = _0xRawFile .. ".json"
+			if type(_0xEntry) == "string" then
+				_0xRawFile = _0xEntry:match("^%s*(.-)%s*$") or ""
+			elseif type(_0xEntry) == "table" then
+				_0xRawFile = type(_0xEntry.file) == "string" and (_0xEntry.file:match("^%s*(.-)%s*$") or "") or ""
+				_0xRawUrl = type(_0xEntry.url) == "string" and (_0xEntry.url:match("^%s*(.-)%s*$") or "") or ""
+				if type(_0xEntry.label) == "string" and _0xEntry.label ~= "" then
+					_0xLabel = _0xEntry.label
+				elseif type(_0xEntry.name) == "string" and _0xEntry.name ~= "" then
+					_0xLabel = _0xEntry.name
 				end
+			end
 
-				local _0xFinalUrl = _0xRawUrl
-				if _0xFinalUrl == "" and _0xRawFile ~= "" then
-					_0xFinalUrl = _0xReleaseBaseUrl .. _0xEncodeSpaces(_0xRawFile)
+			if _0xRawFile ~= "" and not _0xRawFile:lower():match("%.json$") then
+				_0xRawFile = _0xRawFile .. ".json"
+			end
+
+			local _0xFinalUrl = _0xRawUrl
+			if _0xFinalUrl == "" and _0xRawFile ~= "" then
+				_0xFinalUrl = _0xEffectiveBase .. _0xEncodeSpaces(_0xRawFile)
+			end
+
+			local _0xKeyId = _0xRawFile ~= "" and _0xRawFile or _0xFinalUrl
+			if _0xFinalUrl ~= "" and _0xKeyId ~= "" and not _0xSeen[_0xKeyId] then
+				_0xSeen[_0xKeyId] = true
+				if _0xLabel == "" then
+					_0xLabel = _0xFormatLabelFromFile(_0xRawFile ~= "" and _0xRawFile or _0xKeyId)
 				end
-
-				local _0xKeyId = _0xRawFile ~= "" and _0xRawFile or _0xFinalUrl
-				if _0xFinalUrl ~= "" and _0xKeyId ~= "" and not _0xSeen[_0xKeyId] then
-					_0xSeen[_0xKeyId] = true
-					local _0xLabel = (type(_0xEntry.label) == "string" and _0xEntry.label ~= "")
-						and _0xEntry.label
-						or _0xFormatLabelFromFile(_0xRawFile ~= "" and _0xRawFile or _0xKeyId)
-
-					table.insert(_0xFound, {
-						label = _0xLabel,
-						file = _0xRawFile ~= "" and _0xRawFile or (_0xLabel .. ".json"),
-						url = _0xFinalUrl,
-					})
-				end
+				table.insert(_0xFound, {
+					label = _0xLabel,
+					file = _0xRawFile ~= "" and _0xRawFile or (_0xLabel .. ".json"),
+					url = _0xFinalUrl,
+				})
 			end
 		end
 
@@ -1142,6 +1208,76 @@ local function _0xStartMotionCore()
 		end)
 
 		return _0xFound
+	end
+
+	local function _0xFetchAndApplyRemoteConfig()
+		local _0xCfg, _0xErr = _0xFetchJsonRemote(_0xConfigRawUrl)
+		if not _0xCfg then
+			return nil, _0xErr
+		end
+
+		local _0xTierSection = (type(_0xCfg[_0xSpec.id]) == "table" and _0xCfg[_0xSpec.id])
+			or (type(_0xCfg[string.lower(_0xSpec.id)]) == "table" and _0xCfg[string.lower(_0xSpec.id)])
+			or {}
+
+		local _0xNewBase = _0xCfg.releaseBaseUrl or _0xCfg.baseUrl or _0xTierSection.releaseBaseUrl or _0xTierSection.baseUrl
+		if type(_0xNewBase) == "string" and _0xNewBase:match("^https?://") then
+			_0xReleaseBaseUrl = (_0xNewBase:sub(-1) == "/") and _0xNewBase or (_0xNewBase .. "/")
+		end
+
+		local _0xCfgSpeed = tonumber(_0xCfg.speedMult or _0xCfg.defaultSpeed or _0xTierSection.speedMult or _0xTierSection.defaultSpeed)
+		if _0xCfgSpeed and _0xCfgSpeed > 0 then
+			_0xSpeedMult = _0xCfgSpeed
+			_0xSyncSpeedVisual()
+		end
+
+		local _0xCfgLoop = _0xCfg.autoLoop
+		if _0xCfgLoop == nil then _0xCfgLoop = _0xCfg.loop end
+		if _0xCfgLoop == nil then _0xCfgLoop = _0xTierSection.autoLoop end
+		if type(_0xCfgLoop) == "boolean" then
+			_0xIsLoopActive = _0xCfgLoop
+			_0xSyncLoopVisual()
+		end
+
+		local _0xCfgFixRun = _0xCfg.fixRun
+		if _0xCfgFixRun == nil then _0xCfgFixRun = _0xTierSection.fixRun end
+		if type(_0xCfgFixRun) == "boolean" then
+			_0xIsFixRunActive = _0xCfgFixRun
+			_0xSyncFixRunVisual()
+		end
+
+		return _0xCfg, nil
+	end
+
+	local function _0xFetchRemoteMapList(_0xCfg)
+		local _0xListUrl = (type(_0xCfg) == "table" and type(_0xCfg.listUrl) == "string" and _0xCfg.listUrl:match("^https?://"))
+			and _0xCfg.listUrl
+			or _0xListRawUrl
+
+		local _0xDecoded, _0xErr = _0xFetchJsonRemote(_0xListUrl)
+		if not _0xDecoded then
+			return nil, _0xErr
+		end
+
+		local _0xSourceArray = nil
+		if type(_0xDecoded.maps) == "table" then
+			_0xSourceArray = _0xDecoded.maps
+		elseif type(_0xDecoded[_0xSpec.id]) == "table" then
+			_0xSourceArray = _0xDecoded[_0xSpec.id]
+		elseif #_0xDecoded > 0 then
+			_0xSourceArray = _0xDecoded
+		end
+
+		if not _0xSourceArray then
+			return nil, "Struktur List.json tidak dikenali"
+		end
+
+		local _0xMaps = _0xNormalizeMapEntries(_0xSourceArray, _0xReleaseBaseUrl)
+		if #_0xMaps == 0 then
+			return nil, "List.json kosong"
+		end
+
+		return _0xMaps, nil
 	end
 
 	local function _0xFetchReleaseJson(_0xMapInfo)
@@ -1216,19 +1352,33 @@ local function _0xStartMotionCore()
 		if _0xIsRefreshingList then return end
 		_0xIsRefreshingList = true
 		if _0xShowFeedback then
-			_0xStatusLbl.Text = "Status: Memuat daftar map release V3.0..."
+			_0xStatusLbl.Text = "Status: Memuat Config.json & List.json..."
 			_0xStatusLbl.TextColor3 = Color3.fromRGB(0, 212, 255)
 		end
 		task.spawn(function()
-			local _0xMaps = _0xBuildReleaseMapList()
-			_0xRenderMapButtons(_0xMaps)
-			if #_0xMaps > 0 then
-				_0xStatusLbl.Text = "Status: " .. tostring(#_0xMaps) .. " map tersedia di daftar script"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(112, 224, 0)
-			else
-				_0xStatusLbl.Text = "Status: _0xMapCatalog masih kosong"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 183, 3)
+			local _0xCfg, _0xCfgErr = _0xFetchAndApplyRemoteConfig()
+			local _0xMaps, _0xListErr = _0xFetchRemoteMapList(_0xCfg)
+
+			if not _0xMaps and type(_0xCfg) == "table" and type(_0xCfg.maps) == "table" then
+				_0xMaps = _0xNormalizeMapEntries(_0xCfg.maps, _0xReleaseBaseUrl)
+				if #_0xMaps > 0 then
+					_0xListErr = nil
+				end
 			end
+
+			if not _0xMaps or #_0xMaps == 0 then
+				_0xMaps = _0xNormalizeMapEntries(_0xMapCatalog, _0xReleaseBaseUrl)
+				_0xRenderMapButtons(_0xMaps)
+				local _0xReason = _0xListErr or _0xCfgErr or "Daftar remote kosong"
+				_0xStatusLbl.Text = "Status: Fallback (" .. tostring(#_0xMaps) .. " map) | " .. tostring(_0xReason)
+				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 183, 3)
+			else
+				_0xRenderMapButtons(_0xMaps)
+				local _0xCfgNote = _0xCfg and "Config OK" or "Config default"
+				_0xStatusLbl.Text = "Status: " .. tostring(#_0xMaps) .. " map dari List.json (" .. _0xCfgNote .. ")"
+				_0xStatusLbl.TextColor3 = Color3.fromRGB(112, 224, 0)
+			end
+
 			_0xIsRefreshingList = false
 		end)
 	end
@@ -1402,8 +1552,7 @@ local function _0xStartMotionCore()
 
 	_0xBtnLoop.MouseButton1Click:Connect(function()
 		_0xIsLoopActive = not _0xIsLoopActive
-		_0xBtnLoop.Text = _0xIsLoopActive and "🔁 AUTO LOOP: [ON]" or "🔁 AUTO LOOP: [OFF]"
-		_0xBtnLoop.BackgroundColor3 = _0xIsLoopActive and Color3.fromRGB(114, 9, 183) or Color3.fromRGB(60, 60, 75)
+		_0xSyncLoopVisual()
 		_0xStatusLbl.Text = _0xIsLoopActive and "Status: Auto Loop Aktif" or "Status: Auto Loop Dimatikan"
 		_0xStatusLbl.TextColor3 = _0xIsLoopActive and Color3.fromRGB(114, 9, 183) or Color3.fromRGB(180, 180, 180)
 	end)
@@ -1411,34 +1560,15 @@ local function _0xStartMotionCore()
 	_0xBtnFixRun.MouseButton1Click:Connect(function()
 		if _0xEnforceTrialOrKick() then return end
 		_0xIsFixRunActive = not _0xIsFixRunActive
-		if _0xIsFixRunActive then
-			_0xLockedMoveDir = _0xComputeFlatCharForward()
-			_0xBtnFixRun.Text = "🏃 FIX RUN: [ON]"
-			_0xBtnFixRun.BackgroundColor3 = Color3.fromRGB(46, 196, 182)
-			_0xStatusLbl.Text = "Status: Fix Run Aktif (Arah Karakter)"
-			_0xStatusLbl.TextColor3 = Color3.fromRGB(46, 196, 182)
-			if _0xHumanoid then
-				_0xHumanoid.WalkSpeed = 22
-			end
-		else
-			_0xLockedMoveDir = nil
-			_0xBtnFixRun.Text = "🏃 FIX RUN: [OFF]"
-			_0xBtnFixRun.BackgroundColor3 = Color3.fromRGB(60, 60, 75)
-			_0xStatusLbl.Text = "Status: Fix Run Dimatikan"
-			_0xStatusLbl.TextColor3 = Color3.fromRGB(180, 180, 180)
-			if _0xHumanoid then
-				_0xHumanoid.WalkSpeed = 16
-				_0xHumanoid:Move(Vector3.zero, false)
-			end
-		end
+		_0xSyncFixRunVisual()
+		_0xStatusLbl.Text = _0xIsFixRunActive and "Status: Fix Run Aktif (Arah Karakter)" or "Status: Fix Run Dimatikan"
+		_0xStatusLbl.TextColor3 = _0xIsFixRunActive and Color3.fromRGB(46, 196, 182) or Color3.fromRGB(180, 180, 180)
 	end)
 
-	local _0xSpeedCycle = { 1.0, 1.25, 1.5, 2.0 }
-	local _0xSpeedIdx = 1
 	_0xBtnSpeed.MouseButton1Click:Connect(function()
 		_0xSpeedIdx = (_0xSpeedIdx % #_0xSpeedCycle) + 1
 		_0xSpeedMult = _0xSpeedCycle[_0xSpeedIdx]
-		_0xBtnSpeed.Text = "⚡ SPEED: " .. tostring(_0xSpeedMult) .. "x"
+		_0xSyncSpeedVisual()
 	end)
 
 	_0xRenderConn = _0xRunService.RenderStepped:Connect(function()
