@@ -5,5 +5,5 @@
   "versi": "2.0",
   "aktif": true,
   "pesan_sambutan": "Koneksi JSON berhasil!",
-  "script_utama": ""
+  "script_utama": "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/Script.lua"
 }
