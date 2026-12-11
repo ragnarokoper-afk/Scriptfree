@@ -1171,43 +1171,63 @@ local function _0xStartMotionCore()
 		_0xOnDone(true, nil)
 	end
 
-	-- Menguraikan array nama file dari list.json (["abysalv2.json", ...])
+	-- Menguraikan array nama file dari list.json (["abysalv2.json", ...]) dengan fallback ekstraksi
 	local function _0xDecodeFileNameList(_0xRawText)
-		local _0xOk, _0xDecoded = pcall(function()
-			return _0xHttpService:JSONDecode(_0xRawText)
-		end)
-		if not _0xOk or type(_0xDecoded) ~= "table" then
+		if type(_0xRawText) ~= "string" or _0xRawText == "" then
 			return nil
 		end
 
+		local _0xCleanText = _0xRawText:gsub("^\239\187\191", "")
+
+		local _0xOk, _0xDecoded = pcall(function()
+			return _0xHttpService:JSONDecode(_0xCleanText)
+		end)
+
 		local _0xFiles = {}
-		if #_0xDecoded > 0 then
-			for _, _0xEntry in ipairs(_0xDecoded) do
-				if type(_0xEntry) == "string" then
-					local _0xClean = _0xEntry:match("^%s*(.-)%s*$") or ""
-					if _0xClean ~= "" then
-						if not _0xClean:match("%.json$") then
-							_0xClean = _0xClean .. ".json"
+		if _0xOk and type(_0xDecoded) == "table" then
+			if #_0xDecoded > 0 then
+				for _, _0xEntry in ipairs(_0xDecoded) do
+					if type(_0xEntry) == "string" then
+						local _0xClean = _0xEntry:match("^%s*(.-)%s*$") or ""
+						if _0xClean ~= "" then
+							if not _0xClean:match("%.json$") then
+								_0xClean = _0xClean .. ".json"
+							end
+							table.insert(_0xFiles, _0xClean)
 						end
-						table.insert(_0xFiles, _0xClean)
 					end
 				end
-			end
-		else
-			for _0xKey, _ in pairs(_0xDecoded) do
-				if type(_0xKey) == "string" then
-					local _0xClean = _0xKey:match("^%s*(.-)%s*$") or ""
-					if _0xClean ~= "" then
-						if not _0xClean:match("%.json$") then
-							_0xClean = _0xClean .. ".json"
+				return _0xFiles
+			else
+				for _0xKey, _ in pairs(_0xDecoded) do
+					if type(_0xKey) == "string" then
+						local _0xClean = _0xKey:match("^%s*(.-)%s*$") or ""
+						if _0xClean ~= "" then
+							if not _0xClean:match("%.json$") then
+								_0xClean = _0xClean .. ".json"
+							end
+							table.insert(_0xFiles, _0xClean)
 						end
-						table.insert(_0xFiles, _0xClean)
 					end
+				end
+				if #_0xFiles > 0 then
+					return _0xFiles
 				end
 			end
 		end
 
-		return _0xFiles
+		for _0xQuoted in _0xCleanText:gmatch('"([^"]+%.json)"') do
+			local _0xItem = _0xQuoted:match("^%s*(.-)%s*$") or ""
+			if _0xItem ~= "" then
+				table.insert(_0xFiles, _0xItem)
+			end
+		end
+
+		if #_0xFiles > 0 then
+			return _0xFiles
+		end
+
+		return nil
 	end
 
 	local function _0xBuildReleaseUrl(_0xFileName)
