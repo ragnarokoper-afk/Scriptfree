@@ -519,6 +519,11 @@ local function startMotionCoreV3()
 	local isRollingBack = false
 	local isLoopActive = false
 	local isFixRunActive = false
+	local isSmoothReplayActive = true
+	local isDoubleJumpActive = false
+	local jumpCountInAir = 0
+	local canDoubleJump = false
+
 	local currentReplayIndex = 1
 	local currentReplaySource = {}
 	local floatIndex = 1
@@ -532,27 +537,24 @@ local function startMotionCoreV3()
 	local routeColor = Color3.fromRGB(0, 255, 127)
 	local obstacleColor = Color3.fromRGB(255, 38, 38)
 	local useSpeedGradient = true
+	local isFullMenuRgbActive = false
 	local averageHorizontalSpeed = 16
 
 	local HABEG_REPLAY_SPEED = 1.15
 	local showRoute = true
 
-	-- Challenge Save/Load state
-	local challengeMode = "NONE" -- "NONE" | "NO_SAVE_RUN" | "TARGET_FRAME" | "CHECKPOINT_SAVE"
-	local challengeTargetFrames = 120
-	local challengeSaveCount = 0
-	local challengeLoadCount = 0
-
 	local screenGui
 	local floatingLayer
 	local trialLabel
 	local infoLabel
-	local challengeStatusLbl
 	local heartbeatConn
 	local renderConn
 	local recordLoopConn
+	local jumpRequestConn
+	local stateChangedConn
 	local replayAnimTracks = {}
 	local floatingRegistry = {}
+	local selectedTargetPlayer = nil
 
 	local function getRemainingSeconds()
 		if type(activeExpiresAt) ~= "number" then return 0 end
@@ -729,6 +731,7 @@ local function startMotionCoreV3()
 			isPatching = false
 			isLoopActive = false
 			isFixRunActive = false
+			isDoubleJumpActive = false
 			stopReplayAnimations()
 			clearVisualRoute()
 			pcall(function()
@@ -738,6 +741,8 @@ local function startMotionCoreV3()
 			if recordLoopConn then recordLoopConn:Disconnect() end
 			if heartbeatConn then heartbeatConn:Disconnect() end
 			if renderConn then renderConn:Disconnect() end
+			if jumpRequestConn then jumpRequestConn:Disconnect() end
+			if stateChangedConn then stateChangedConn:Disconnect() end
 			if screenGui and screenGui.Parent then screenGui:Destroy() end
 			kickPlayer("\n[HDRX VIP Security]\nWaktu key VIP telah habis.\nKey sudah HANGUS.")
 			return true
@@ -912,6 +917,34 @@ local function startMotionCoreV3()
 	end
 
 	--------------------------------------------------------------------
+	-- DOUBLE JUMP HANDLER
+	--------------------------------------------------------------------
+	local function performDoubleJumpBoost()
+		if not isDoubleJumpActive or not humanoid or not rootPart then return end
+		if humanoid.Health <= 0 then return end
+		local state = humanoid:GetState()
+		local isAirborne = (state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping)
+		if isAirborne and canDoubleJump then
+			canDoubleJump = false
+			jumpCountInAir = jumpCountInAir + 1
+			pcall(function()
+				humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+				local currentVel = rootPart.AssemblyLinearVelocity
+				local boostY = math.max(currentVel.Y, 0) + 46
+				rootPart.AssemblyLinearVelocity = Vector3.new(currentVel.X * 1.05, math.clamp(boostY, 42, 68), currentVel.Z * 1.05)
+			end)
+		end
+	end
+
+	jumpRequestConn = UserInputService.JumpRequest:Connect(function()
+		if trialExpired or not isDoubleJumpActive or not humanoid then return end
+		local state = humanoid:GetState()
+		if state == Enum.HumanoidStateType.Freefall then
+			performDoubleJumpBoost()
+		end
+	end)
+
+	--------------------------------------------------------------------
 	-- ROOT SCREENGUI & FLOATING LAYER (KOTAK KECIL DRAGGABLE)
 	--------------------------------------------------------------------
 	local guiParent = getGuiParent()
@@ -1062,7 +1095,7 @@ local function startMotionCoreV3()
 	contentContainer.BackgroundTransparency = 1
 	contentContainer.Parent = mainFrame
 
-	-- SIDEBAR NAVIGASI DI SEBELAH KANAN (SESUAI REQUEST)
+	-- SIDEBAR NAVIGASI DI SEBELAH KANAN
 	local rightSidebar = Instance.new("Frame")
 	rightSidebar.Size = UDim2.new(0, 122, 1, -40)
 	rightSidebar.Position = UDim2.new(1, -128, 0, 36)
@@ -1081,7 +1114,7 @@ local function startMotionCoreV3()
 	}
 
 	local tabButtons = {}
-	local tabPages = {}
+	local activeTabIdx = 1
 
 	local function createScrollTab(canvasHeight)
 		local scroll = Instance.new("ScrollingFrame")
@@ -1097,12 +1130,12 @@ local function startMotionCoreV3()
 		return scroll
 	end
 
-	local pageRecorder   = createScrollTab(310)
-	local pagePengaturan = createScrollTab(270)
-	local pageSaveLoad   = createScrollTab(450)
-	local pageFixBug     = createScrollTab(240)
+	local pageRecorder   = createScrollTab(240)
+	local pagePengaturan = createScrollTab(240)
+	local pageSaveLoad   = createScrollTab(330)
+	local pageFixBug     = createScrollTab(220)
 	local pageTeleport   = createScrollTab(260)
-	local pageSetWarna   = createScrollTab(260)
+	local pageSetWarna   = createScrollTab(240)
 
 	local orderedPages = {
 		pageRecorder,
@@ -1113,19 +1146,25 @@ local function startMotionCoreV3()
 		pageSetWarna,
 	}
 
-	local function switchTab(idx)
+	local function refreshTabVisuals()
+		local activeCol = isFullMenuRgbActive and Color3.fromHSV((tick() % 5) / 5, 0.85, 0.95) or Color3.fromRGB(14, 165, 233)
 		for i, btn in ipairs(tabButtons) do
-			if i == idx then
-				btn.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
+			if i == activeTabIdx then
+				btn.BackgroundColor3 = activeCol
 				btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 			else
-				btn.BackgroundColor3 = Color3.fromRGB(32, 37, 49)
+				btn.BackgroundColor3 = isFullMenuRgbActive and Color3.fromRGB(28, 30, 42) or Color3.fromRGB(32, 37, 49)
 				btn.TextColor3 = Color3.fromRGB(185, 195, 210)
 			end
 		end
+	end
+
+	local function switchTab(idx)
+		activeTabIdx = idx
 		for i, page in ipairs(orderedPages) do
 			page.Visible = (i == idx)
 		end
+		refreshTabVisuals()
 	end
 
 	for i, name in ipairs(tabNames) do
@@ -1202,40 +1241,40 @@ local function startMotionCoreV3()
 	--------------------------------------------------------------------
 	-- TAB 1: RECORDER (RECORD, REPLAY, PAUSE, STEPBACK, MIRAGE, SLOT + FLOATING)
 	--------------------------------------------------------------------
-	local btnRecord   = createActionButton(pageRecorder, "RECORD GERAKAN", Color3.fromRGB(239, 68, 68), 6, 4, 252, 26)
-	local floatRecord = createFloatToggleBtn(pageRecorder, 6, 260, function(state)
+	local btnRecord = createActionButton(pageRecorder, "RECORD GERAKAN", Color3.fromRGB(239, 68, 68), 6, 4, 252, 26)
+	createFloatToggleBtn(pageRecorder, 6, 260, function(state)
 		local entry = createFloatingBox("rec", isRecording and "STOP\nREC" or "REC", Color3.fromRGB(239, 68, 68), function()
 			btnRecord.MouseButton1Click:Fire()
 		end)
 		entry.box.Visible = state
 	end)
 
-	local btnReplay   = createActionButton(pageRecorder, "REPLAY RUTE", Color3.fromRGB(16, 185, 129), 36, 4, 252, 26)
-	local floatReplay = createFloatToggleBtn(pageRecorder, 36, 260, function(state)
+	local btnReplay = createActionButton(pageRecorder, "REPLAY RUTE", Color3.fromRGB(16, 185, 129), 36, 4, 252, 26)
+	createFloatToggleBtn(pageRecorder, 36, 260, function(state)
 		local entry = createFloatingBox("replay", "REPLAY", Color3.fromRGB(16, 185, 129), function()
 			btnReplay.MouseButton1Click:Fire()
 		end)
 		entry.box.Visible = state
 	end)
 
-	local btnPause   = createActionButton(pageRecorder, "PAUSE / RESUME", Color3.fromRGB(245, 158, 11), 66, 4, 252, 26)
-	local floatPause = createFloatToggleBtn(pageRecorder, 66, 260, function(state)
+	local btnPause = createActionButton(pageRecorder, "PAUSE / RESUME", Color3.fromRGB(245, 158, 11), 66, 4, 252, 26)
+	createFloatToggleBtn(pageRecorder, 66, 260, function(state)
 		local entry = createFloatingBox("pause", "PAUSE", Color3.fromRGB(245, 158, 11), function()
 			btnPause.MouseButton1Click:Fire()
 		end)
 		entry.box.Visible = state
 	end)
 
-	local btnStepback   = createActionButton(pageRecorder, "STEPBACK (-45 FRAME)", Color3.fromRGB(14, 165, 233), 96, 4, 252, 26)
-	local floatStepback = createFloatToggleBtn(pageRecorder, 96, 260, function(state)
+	local btnStepback = createActionButton(pageRecorder, "STEPBACK (-45 FRAME)", Color3.fromRGB(14, 165, 233), 96, 4, 252, 26)
+	createFloatToggleBtn(pageRecorder, 96, 260, function(state)
 		local entry = createFloatingBox("stepback", "STEP\nBACK", Color3.fromRGB(14, 165, 233), function()
 			btnStepback.MouseButton1Click:Fire()
 		end)
 		entry.box.Visible = state
 	end)
 
-	local btnMirage   = createActionButton(pageRecorder, "MIRAGE (GABUNG ALL SLOT)", Color3.fromRGB(139, 92, 246), 126, 4, 252, 26)
-	local floatMirage = createFloatToggleBtn(pageRecorder, 126, 260, function(state)
+	local btnMirage = createActionButton(pageRecorder, "MIRAGE (GABUNG ALL SLOT)", Color3.fromRGB(139, 92, 246), 126, 4, 252, 26)
+	createFloatToggleBtn(pageRecorder, 126, 260, function(state)
 		local entry = createFloatingBox("mirage", "MIRAGE", Color3.fromRGB(139, 92, 246), function()
 			btnMirage.MouseButton1Click:Fire()
 		end)
@@ -1256,7 +1295,7 @@ local function startMotionCoreV3()
 	local btnAddSlot  = createActionButton(pageRecorder, "+ SLOT", Color3.fromRGB(59, 130, 246), 176, 4, 82, 24)
 	local btnNextSlot = createActionButton(pageRecorder, "GANTI SLOT", Color3.fromRGB(14, 165, 233), 176, 90, 84, 24)
 	local btnDelSlot  = createActionButton(pageRecorder, "HAPUS SLOT", Color3.fromRGB(220, 38, 38), 176, 178, 78, 24)
-	local floatSlot   = createFloatToggleBtn(pageRecorder, 176, 260, function(state)
+	createFloatToggleBtn(pageRecorder, 176, 260, function(state)
 		local entry = createFloatingBox("slot", "SLOT\nNEXT", Color3.fromRGB(59, 130, 246), function()
 			btnNextSlot.MouseButton1Click:Fire()
 		end)
@@ -1264,25 +1303,14 @@ local function startMotionCoreV3()
 	end)
 
 	--------------------------------------------------------------------
-	-- TAB 2: PENGATURAN (SPEED + FLOATING, VISUAL RUTE, LOOP, INFO)
+	-- TAB 2: PENGATURAN (SPEED + FLOATING, DOUBLE JUMP + FLOATING, SMOOTH REPLAY, VISUAL, LOOP, INFO)
 	--------------------------------------------------------------------
-	local speedTitleLbl = Instance.new("TextLabel")
-	speedTitleLbl.Size = UDim2.new(0, 300, 0, 18)
-	speedTitleLbl.Position = UDim2.new(0, 4, 0, 6)
-	speedTitleLbl.BackgroundTransparency = 1
-	speedTitleLbl.Text = "REPLAY SPEED (HABEGGER / UDARA)"
-	speedTitleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	speedTitleLbl.Font = Enum.Font.GothamBold
-	speedTitleLbl.TextSize = 8
-	speedTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-	speedTitleLbl.Parent = pagePengaturan
-
 	local habegInputBox = Instance.new("TextBox")
 	habegInputBox.Size = UDim2.new(0, 252, 0, 26)
-	habegInputBox.Position = UDim2.new(0, 4, 0, 26)
+	habegInputBox.Position = UDim2.new(0, 4, 0, 6)
 	habegInputBox.BackgroundColor3 = Color3.fromRGB(28, 33, 44)
 	habegInputBox.TextColor3 = Color3.fromRGB(52, 211, 153)
-	habegInputBox.PlaceholderText = "Speed (contoh: 1.15)"
+	habegInputBox.PlaceholderText = "Replay Speed (contoh: 1.15)"
 	habegInputBox.Text = "1.15"
 	habegInputBox.Font = Enum.Font.GothamBold
 	habegInputBox.TextSize = 9
@@ -1293,7 +1321,7 @@ local function startMotionCoreV3()
 	local speedPresets = { 1.0, 1.15, 1.35, 1.5 }
 	local speedPresetIdx = 2
 
-	local floatSpeed = createFloatToggleBtn(pagePengaturan, 26, 260, function(state)
+	createFloatToggleBtn(pagePengaturan, 6, 260, function(state)
 		local entry = createFloatingBox("speed", "SPD\n" .. tostring(HABEG_REPLAY_SPEED), Color3.fromRGB(52, 211, 153), function()
 			speedPresetIdx = (speedPresetIdx % #speedPresets) + 1
 			HABEG_REPLAY_SPEED = speedPresets[speedPresetIdx]
@@ -1305,15 +1333,23 @@ local function startMotionCoreV3()
 		entry.box.Visible = state
 	end)
 
-	local btnVisual = createActionButton(pagePengaturan, "VISUAL RUTE: [ON]", Color3.fromRGB(51, 65, 85), 58, 4, 146, 26)
-	local btnLoop   = createActionButton(pagePengaturan, "AUTO LOOP: [OFF]", Color3.fromRGB(51, 65, 85), 58, 156, 148, 26)
+	local btnDoubleJump = createActionButton(pagePengaturan, "DOUBLE JUMP: [OFF]", Color3.fromRGB(51, 65, 85), 36, 4, 252, 26)
+	createFloatToggleBtn(pagePengaturan, 36, 260, function(state)
+		local entry = createFloatingBox("djump", isDoubleJumpActive and "2X JUMP\n[ON]" or "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247), function()
+			btnDoubleJump.MouseButton1Click:Fire()
+		end)
+		entry.box.Visible = state
+	end)
 
-	local btnCekInfo = createActionButton(pagePengaturan, "CEK WAKTU & UID", Color3.fromRGB(234, 179, 8), 90, 4, 300, 24)
+	local btnSmoothReplay = createActionButton(pagePengaturan, "SMOOTH REPLAY: [ON]", Color3.fromRGB(16, 185, 129), 66, 4, 148, 26)
+	local btnVisual       = createActionButton(pagePengaturan, "VISUAL RUTE: [ON]", Color3.fromRGB(51, 65, 85), 66, 156, 148, 26)
+	local btnLoop         = createActionButton(pagePengaturan, "AUTO LOOP: [OFF]", Color3.fromRGB(51, 65, 85), 96, 4, 148, 26)
+	local btnCekInfo      = createActionButton(pagePengaturan, "CEK WAKTU & UID", Color3.fromRGB(234, 179, 8), 96, 156, 148, 26)
 	btnCekInfo.TextColor3 = Color3.fromRGB(15, 23, 42)
 
 	local configInfoLbl = Instance.new("TextLabel")
-	configInfoLbl.Size = UDim2.new(0, 300, 0, 56)
-	configInfoLbl.Position = UDim2.new(0, 4, 0, 120)
+	configInfoLbl.Size = UDim2.new(0, 300, 0, 52)
+	configInfoLbl.Position = UDim2.new(0, 4, 0, 128)
 	configInfoLbl.BackgroundTransparency = 1
 	configInfoLbl.Text = "@" .. player.Name .. " | UID: " .. tostring(player.UserId)
 	configInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
@@ -1324,7 +1360,7 @@ local function startMotionCoreV3()
 	configInfoLbl.Parent = pagePengaturan
 
 	--------------------------------------------------------------------
-	-- TAB 3: SAVE/LOAD (LOAD, SAVE, PILIHAN MAP JSON, TANTANGAN SAVE/LOAD)
+	-- TAB 3: SAVE/LOAD (SAVE, LOAD, PILIHAN MAP JSON SCROLL ATAS-BAWAH SAJA)
 	--------------------------------------------------------------------
 	local fileNameBox = Instance.new("TextBox")
 	fileNameBox.Size = UDim2.new(0, 300, 0, 24)
@@ -1360,13 +1396,14 @@ local function startMotionCoreV3()
 	Instance.new("UICorner", searchMapBox).CornerRadius = UDim.new(0, 5)
 
 	local fileListFrame = Instance.new("ScrollingFrame")
-	fileListFrame.Size = UDim2.new(0, 300, 0, 86)
+	fileListFrame.Size = UDim2.new(0, 300, 0, 120)
 	fileListFrame.Position = UDim2.new(0, 4, 0, 114)
 	fileListFrame.BackgroundColor3 = Color3.fromRGB(22, 26, 35)
 	fileListFrame.BorderSizePixel = 0
-	fileListFrame.CanvasSize = UDim2.new(1, 0, 0, 0)
+	fileListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
 	fileListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	fileListFrame.ScrollBarThickness = 4
+	fileListFrame.ScrollingDirection = Enum.ScrollingDirection.Y
 	fileListFrame.Parent = pageSaveLoad
 	Instance.new("UICorner", fileListFrame).CornerRadius = UDim.new(0, 5)
 
@@ -1400,37 +1437,9 @@ local function startMotionCoreV3()
 	end
 	searchMapBox:GetPropertyChangedSignal("Text"):Connect(applySearchFilter)
 
-	-- TANTANGAN SAVE & LOAD
-	local challengeLbl = Instance.new("TextLabel")
-	challengeLbl.Size = UDim2.new(0, 300, 0, 18)
-	challengeLbl.Position = UDim2.new(0, 4, 0, 204)
-	challengeLbl.BackgroundTransparency = 1
-	challengeLbl.Text = "TANTANGAN SAVE & LOAD:"
-	challengeLbl.TextColor3 = Color3.fromRGB(250, 204, 21)
-	challengeLbl.Font = Enum.Font.GothamBold
-	challengeLbl.TextSize = 8
-	challengeLbl.TextXAlignment = Enum.TextXAlignment.Left
-	challengeLbl.Parent = pageSaveLoad
-
-	local btnChalNoSave = createActionButton(pageSaveLoad, "TANTANGAN: NO-SAVE RUN", Color3.fromRGB(185, 28, 28), 224, 4, 147, 22)
-	local btnChalTarget = createActionButton(pageSaveLoad, "TANTANGAN: 120 FRAME", Color3.fromRGB(79, 70, 229), 224, 157, 147, 22)
-	local btnChalCP     = createActionButton(pageSaveLoad, "TANTANGAN: MAX 2 SAVE/LOAD", Color3.fromRGB(15, 118, 110), 250, 4, 300, 22)
-
-	challengeStatusLbl = Instance.new("TextLabel")
-	challengeStatusLbl.Size = UDim2.new(0, 300, 0, 36)
-	challengeStatusLbl.Position = UDim2.new(0, 4, 0, 276)
-	challengeStatusLbl.BackgroundTransparency = 1
-	challengeStatusLbl.Text = "Mode Tantangan: BEBAS (Save: 0 | Load: 0)"
-	challengeStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
-	challengeStatusLbl.Font = Enum.Font.Gotham
-	challengeStatusLbl.TextSize = 8
-	challengeStatusLbl.TextWrapped = true
-	challengeStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
-	challengeStatusLbl.Parent = pageSaveLoad
-
 	infoLabel = Instance.new("TextLabel")
-	infoLabel.Size = UDim2.new(0, 300, 0, 38)
-	infoLabel.Position = UDim2.new(0, 4, 0, 314)
+	infoLabel.Size = UDim2.new(0, 300, 0, 42)
+	infoLabel.Position = UDim2.new(0, 4, 0, 240)
 	infoLabel.BackgroundTransparency = 1
 	infoLabel.Text = "Pilih map JSON atau simpan/muat file."
 	infoLabel.TextColor3 = Color3.fromRGB(148, 163, 184)
@@ -1439,19 +1448,6 @@ local function startMotionCoreV3()
 	infoLabel.TextWrapped = true
 	infoLabel.TextXAlignment = Enum.TextXAlignment.Left
 	infoLabel.Parent = pageSaveLoad
-
-	local function refreshChallengeLabel()
-		if not challengeStatusLbl then return end
-		if challengeMode == "NO_SAVE_RUN" then
-			challengeStatusLbl.Text = "Tantangan NO-SAVE AKTIF: Save & Load dikunci! Rekam sampai STOP."
-		elseif challengeMode == "TARGET_FRAME" then
-			challengeStatusLbl.Text = "Tantangan " .. tostring(challengeTargetFrames) .. " FRAME: Frame saat ini " .. tostring(#recordedData) .. "/" .. tostring(challengeTargetFrames)
-		elseif challengeMode == "CHECKPOINT_SAVE" then
-			challengeStatusLbl.Text = "Tantangan MAX 2 SAVE/LOAD: Save=" .. tostring(challengeSaveCount) .. "/2 | Load=" .. tostring(challengeLoadCount) .. "/2"
-		else
-			challengeStatusLbl.Text = "Mode Tantangan: BEBAS (Save: " .. tostring(challengeSaveCount) .. " | Load: " .. tostring(challengeLoadCount) .. ")"
-		end
-	end
 
 	--------------------------------------------------------------------
 	-- TAB 4: FIX BUG (FIX RUN, PEMOTONG/MENGGANTI RUTE, RESET TOTAL)
@@ -1464,7 +1460,7 @@ local function startMotionCoreV3()
 	fixBugDesc.Size = UDim2.new(0, 300, 0, 72)
 	fixBugDesc.Position = UDim2.new(0, 4, 0, 110)
 	fixBugDesc.BackgroundTransparency = 1
-	fixBugDesc.Text = "• FIX RUN: Gerak lurus aman ke arah kamera tanpa bug vektor nol.\n• POTONG / GANTI RUTE: Potong sisa rute setelah posisi terdekat lalu rekam pengganti, klik STOP & STABILKAN untuk menyambung.\n• RESET TOTAL: Bersihkan seluruh slot & rute visual."
+	fixBugDesc.Text = "• FIX RUN: Gerak lurus aman ke arah kamera tanpa bug vektor nol.\n• POTONG / GANTI RUTE: Potong sisa rute setelah posisi terdekat lalu rekam pengganti.\n• RESET TOTAL: Bersihkan seluruh slot & rute visual."
 	fixBugDesc.TextColor3 = Color3.fromRGB(148, 163, 184)
 	fixBugDesc.Font = Enum.Font.Gotham
 	fixBugDesc.TextSize = 8
@@ -1473,17 +1469,35 @@ local function startMotionCoreV3()
 	fixBugDesc.Parent = pageFixBug
 
 	--------------------------------------------------------------------
-	-- TAB 5: TELEPORT (KE AWAL, KE SEMUA PLAYER 1 SERVER BARENG, KE TITIK AKHIR)
+	-- TAB 5: TELEPORT (KE AWAL, KE TITIK AKHIR, PILIH TARGET PLAYER DI SERVER)
 	--------------------------------------------------------------------
-	local btnTpStart   = createActionButton(pageTeleport, "TELEPORT KE AWAL RUTE", Color3.fromRGB(14, 165, 233), 8, 4, 300, 28)
-	local btnTpEnd     = createActionButton(pageTeleport, "TELEPORT KE TITIK AKHIR RUTE", Color3.fromRGB(16, 185, 129), 42, 4, 300, 28)
-	local btnTpAllPlr  = createActionButton(pageTeleport, "TELEPORT KE SEMUA PLAYER (1 SERVER BARENG)", Color3.fromRGB(139, 92, 246), 76, 4, 300, 28)
+	local btnTpStart   = createActionButton(pageTeleport, "TELEPORT KE AWAL RUTE", Color3.fromRGB(14, 165, 233), 6, 4, 147, 24)
+	local btnTpEnd     = createActionButton(pageTeleport, "TELEPORT KE TITIK AKHIR", Color3.fromRGB(16, 185, 129), 6, 157, 147, 24)
+	local btnTpTarget  = createActionButton(pageTeleport, "TELEPORT KE TARGET TERPILIH", Color3.fromRGB(139, 92, 246), 34, 4, 216, 24)
+	local btnRefPlr    = createActionButton(pageTeleport, "REFRESH", Color3.fromRGB(51, 65, 85), 34, 224, 80, 24)
+
+	local playerListFrame = Instance.new("ScrollingFrame")
+	playerListFrame.Size = UDim2.new(0, 300, 0, 106)
+	playerListFrame.Position = UDim2.new(0, 4, 0, 62)
+	playerListFrame.BackgroundColor3 = Color3.fromRGB(22, 26, 35)
+	playerListFrame.BorderSizePixel = 0
+	playerListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+	playerListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	playerListFrame.ScrollBarThickness = 4
+	playerListFrame.ScrollingDirection = Enum.ScrollingDirection.Y
+	playerListFrame.Parent = pageTeleport
+	Instance.new("UICorner", playerListFrame).CornerRadius = UDim.new(0, 5)
+
+	local playerListLayout = Instance.new("UIListLayout")
+	playerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	playerListLayout.Padding = UDim.new(0, 3)
+	playerListLayout.Parent = playerListFrame
 
 	local tpStatusLbl = Instance.new("TextLabel")
-	tpStatusLbl.Size = UDim2.new(0, 300, 0, 66)
-	tpStatusLbl.Position = UDim2.new(0, 4, 0, 110)
+	tpStatusLbl.Size = UDim2.new(0, 300, 0, 34)
+	tpStatusLbl.Position = UDim2.new(0, 4, 0, 172)
 	tpStatusLbl.BackgroundTransparency = 1
-	tpStatusLbl.Text = "Siap teleport ke awal, akhir rute, atau berurutan ke semua player di server."
+	tpStatusLbl.Text = "Target TP: Belum dipilih"
 	tpStatusLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 	tpStatusLbl.Font = Enum.Font.Gotham
 	tpStatusLbl.TextSize = 8
@@ -1491,19 +1505,67 @@ local function startMotionCoreV3()
 	tpStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
 	tpStatusLbl.Parent = pageTeleport
 
+	local playerRowButtons = {}
+	local function refreshServerPlayerList()
+		for _, child in ipairs(playerListFrame:GetChildren()) do
+			if child:IsA("TextButton") or child:IsA("TextLabel") then
+				child:Destroy()
+			end
+		end
+		playerRowButtons = {}
+
+		local others = {}
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player then
+				table.insert(others, plr)
+			end
+		end
+
+		if selectedTargetPlayer and not table.find(others, selectedTargetPlayer) then
+			selectedTargetPlayer = nil
+		end
+
+		if #others == 0 then
+			local emptyLbl = Instance.new("TextLabel")
+			emptyLbl.Size = UDim2.new(1, 0, 0, 22)
+			emptyLbl.BackgroundTransparency = 1
+			emptyLbl.Text = "Tidak ada player lain di server."
+			emptyLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+			emptyLbl.Font = Enum.Font.Gotham
+			emptyLbl.TextSize = 8
+			emptyLbl.Parent = playerListFrame
+			tpStatusLbl.Text = "Target TP: Tidak ada player lain"
+			return
+		end
+
+		for _, plr in ipairs(others) do
+			local isSel = (plr == selectedTargetPlayer)
+			local pBtn = Instance.new("TextButton")
+			pBtn.Size = UDim2.new(1, -6, 0, 22)
+			pBtn.BackgroundColor3 = isSel and Color3.fromRGB(14, 165, 233) or Color3.fromRGB(30, 36, 48)
+			pBtn.Text = (isSel and "[TARGET] " or "Pilih: ") .. plr.DisplayName .. " (@" .. plr.Name .. ")"
+			pBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+			pBtn.Font = Enum.Font.GothamBold
+			pBtn.TextSize = 8
+			pBtn.TextXAlignment = Enum.TextXAlignment.Left
+			pBtn.BorderSizePixel = 0
+			pBtn.Parent = playerListFrame
+			Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 4)
+			table.insert(playerRowButtons, { plr = plr, btn = pBtn })
+
+			pBtn.MouseButton1Click:Connect(function()
+				selectedTargetPlayer = plr
+				tpStatusLbl.Text = "Target TP dipilih: @" .. plr.Name .. " (" .. plr.DisplayName .. ")"
+				tpStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
+				refreshServerPlayerList()
+			end)
+		end
+	end
+
 	--------------------------------------------------------------------
-	-- TAB 6: SET WARNA
+	-- TAB 6: SET WARNA (NEON RGB SELURUH MENU + PRESET WARNA)
 	--------------------------------------------------------------------
-	local colorLbl = Instance.new("TextLabel")
-	colorLbl.Size = UDim2.new(0, 300, 0, 18)
-	colorLbl.Position = UDim2.new(0, 4, 0, 6)
-	colorLbl.BackgroundTransparency = 1
-	colorLbl.Text = "PILIH WARNA RUTE & MENU"
-	colorLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	colorLbl.Font = Enum.Font.GothamBold
-	colorLbl.TextSize = 8
-	colorLbl.TextXAlignment = Enum.TextXAlignment.Left
-	colorLbl.Parent = pageSetWarna
+	local btnRgbAllMenu = createActionButton(pageSetWarna, "NEON RGB SELURUH MENU: [OFF]", Color3.fromRGB(30, 41, 59), 6, 4, 300, 26)
 
 	local palette = {
 		{ name = "HIJAU NEON", col = Color3.fromRGB(0, 255, 127) },
@@ -1514,6 +1576,50 @@ local function startMotionCoreV3()
 		{ name = "PUTIH BERSIH", col = Color3.fromRGB(248, 250, 252) },
 	}
 
+	local function applyStaticMenuTheme(col)
+		routeColor = col
+		neonStroke.Color = col
+		mainFrame.BackgroundColor3 = Color3.fromRGB(
+			math.clamp(math.floor(col.R * 255 * 0.14), 12, 34),
+			math.clamp(math.floor(col.G * 255 * 0.14), 12, 34),
+			math.clamp(math.floor(col.B * 255 * 0.18), 16, 40)
+		)
+		topBar.BackgroundColor3 = Color3.fromRGB(
+			math.clamp(math.floor(col.R * 255 * 0.22), 18, 52),
+			math.clamp(math.floor(col.G * 255 * 0.22), 18, 52),
+			math.clamp(math.floor(col.B * 255 * 0.28), 24, 60)
+		)
+		rightSidebar.BackgroundColor3 = Color3.fromRGB(
+			math.clamp(math.floor(col.R * 255 * 0.18), 16, 44),
+			math.clamp(math.floor(col.G * 255 * 0.18), 16, 44),
+			math.clamp(math.floor(col.B * 255 * 0.24), 20, 52)
+		)
+		for _, entry in pairs(floatingRegistry) do
+			if entry.stroke then entry.stroke.Color = col end
+			if entry.box then
+				entry.box.BackgroundColor3 = Color3.fromRGB(
+					math.clamp(math.floor(col.R * 255 * 0.2), 15, 48),
+					math.clamp(math.floor(col.G * 255 * 0.2), 15, 48),
+					math.clamp(math.floor(col.B * 255 * 0.25), 18, 56)
+				)
+			end
+		end
+		refreshTabVisuals()
+		if #recordedData >= 2 then
+			runRouteAndSpeedAnalysis(recordedData)
+		end
+	end
+
+	btnRgbAllMenu.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		isFullMenuRgbActive = not isFullMenuRgbActive
+		btnRgbAllMenu.Text = isFullMenuRgbActive and "NEON RGB SELURUH MENU: [ON]" or "NEON RGB SELURUH MENU: [OFF]"
+		btnRgbAllMenu.BackgroundColor3 = isFullMenuRgbActive and Color3.fromRGB(16, 185, 129) or Color3.fromRGB(30, 41, 59)
+		if not isFullMenuRgbActive then
+			applyStaticMenuTheme(routeColor)
+		end
+	end)
+
 	for idx, item in ipairs(palette) do
 		local colIdx = (idx - 1) % 2
 		local rowIdx = math.floor((idx - 1) / 2)
@@ -1521,28 +1627,22 @@ local function startMotionCoreV3()
 			pageSetWarna,
 			item.name,
 			item.col,
-			28 + rowIdx * 32,
+			38 + rowIdx * 30,
 			4 + colIdx * 154,
 			146,
-			26
+			24
 		)
 		pBtn.TextColor3 = Color3.fromRGB(15, 23, 42)
 		pBtn.MouseButton1Click:Connect(function()
 			if enforceTrialOrKick() then return end
-			routeColor = item.col
-			neonStroke.Color = item.col
-			for _, entry in pairs(floatingRegistry) do
-				if entry.stroke then
-					entry.stroke.Color = item.col
-				end
-			end
-			if #recordedData >= 2 then
-				runRouteAndSpeedAnalysis(recordedData)
-			end
+			isFullMenuRgbActive = false
+			btnRgbAllMenu.Text = "NEON RGB SELURUH MENU: [OFF]"
+			btnRgbAllMenu.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+			applyStaticMenuTheme(item.col)
 		end)
 	end
 
-	local btnSpeedMode = createActionButton(pageSetWarna, "MODE WARNA: SPEED GRADIENT [ON]", Color3.fromRGB(30, 41, 59), 128, 4, 300, 26)
+	local btnSpeedMode = createActionButton(pageSetWarna, "MODE WARNA: SPEED GRADIENT [ON]", Color3.fromRGB(30, 41, 59), 130, 4, 300, 26)
 	btnSpeedMode.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
 		useSpeedGradient = not useSpeedGradient
@@ -1557,7 +1657,6 @@ local function startMotionCoreV3()
 	--------------------------------------------------------------------
 	local function updateSlotUI()
 		slotInfoLbl.Text = "SLOT AKTIF: " .. tostring(activeSlotIndex) .. " / " .. tostring(#recordingSlots) .. " | FRAME: " .. tostring(#recordedData)
-		refreshChallengeLabel()
 	end
 
 	local function safeState(val)
@@ -1744,44 +1843,8 @@ local function startMotionCoreV3()
 		return true, body
 	end
 
-	local function canExecuteLoad()
-		if challengeMode == "NO_SAVE_RUN" then
-			if infoLabel then
-				infoLabel.Text = "Terkunci oleh Tantangan NO-SAVE RUN!"
-				infoLabel.TextColor3 = Color3.fromRGB(248, 113, 113)
-			end
-			return false
-		end
-		if challengeMode == "CHECKPOINT_SAVE" and challengeLoadCount >= 2 then
-			if infoLabel then
-				infoLabel.Text = "Batas 2x LOAD pada tantangan tercapai!"
-				infoLabel.TextColor3 = Color3.fromRGB(248, 113, 113)
-			end
-			return false
-		end
-		return true
-	end
-
-	local function canExecuteSave()
-		if challengeMode == "NO_SAVE_RUN" then
-			if infoLabel then
-				infoLabel.Text = "Terkunci oleh Tantangan NO-SAVE RUN!"
-				infoLabel.TextColor3 = Color3.fromRGB(248, 113, 113)
-			end
-			return false
-		end
-		if challengeMode == "CHECKPOINT_SAVE" and challengeSaveCount >= 2 then
-			if infoLabel then
-				infoLabel.Text = "Batas 2x SAVE pada tantangan tercapai!"
-				infoLabel.TextColor3 = Color3.fromRGB(248, 113, 113)
-			end
-			return false
-		end
-		return true
-	end
-
 	local function loadFileByPath(filePath, dispName)
-		if enforceTrialOrKick() or not canExecuteLoad() then return end
+		if enforceTrialOrKick() then return end
 		if not (isfile and readfile and isfile(filePath)) then
 			if infoLabel then
 				infoLabel.Text = "File tidak ditemukan!"
@@ -1798,9 +1861,7 @@ local function startMotionCoreV3()
 			return
 		end
 		if parseJSONString(content, dispName) then
-			challengeLoadCount = challengeLoadCount + 1
 			fileNameBox.Text = tostring(dispName)
-			refreshChallengeLabel()
 		end
 	end
 
@@ -1816,19 +1877,20 @@ local function startMotionCoreV3()
 		for _, mapInfo in ipairs(mapList) do
 			local disp = mapInfo.label
 			local fb = Instance.new("TextButton")
-			fb.Size = UDim2.new(1, 0, 0, 22)
+			fb.Size = UDim2.new(1, -6, 0, 22)
 			fb.BackgroundColor3 = Color3.fromRGB(30, 36, 48)
 			fb.Text = "JSON: " .. disp
 			fb.TextColor3 = Color3.fromRGB(226, 232, 240)
 			fb.Font = Enum.Font.Gotham
 			fb.TextSize = 8
 			fb.TextXAlignment = Enum.TextXAlignment.Left
+			fb.BorderSizePixel = 0
 			fb.Parent = fileListFrame
 			Instance.new("UICorner", fb).CornerRadius = UDim.new(0, 4)
 			table.insert(fileEntries, { name = disp, button = fb })
 
 			fb.MouseButton1Click:Connect(function()
-				if enforceTrialOrKick() or isFetchingMap or not canExecuteLoad() then return end
+				if enforceTrialOrKick() or isFetchingMap then return end
 				isFetchingMap = true
 				if infoLabel then
 					infoLabel.Text = "Mengunduh [" .. disp .. "]..."
@@ -1839,9 +1901,7 @@ local function startMotionCoreV3()
 					if ok then
 						task.wait()
 						if parseJSONString(contentOrErr, disp) then
-							challengeLoadCount = challengeLoadCount + 1
 							fileNameBox.Text = tostring(disp)
-							refreshChallengeLabel()
 						end
 					elseif infoLabel then
 						infoLabel.Text = tostring(contentOrErr)
@@ -1859,13 +1919,14 @@ local function startMotionCoreV3()
 				if fileName:match("%.json$") then
 					local disp = fileName:sub(1, -6)
 					local fb = Instance.new("TextButton")
-					fb.Size = UDim2.new(1, 0, 0, 22)
+					fb.Size = UDim2.new(1, -6, 0, 22)
 					fb.BackgroundColor3 = Color3.fromRGB(24, 42, 38)
 					fb.Text = "LOKAL: " .. disp
 					fb.TextColor3 = Color3.fromRGB(167, 243, 208)
 					fb.Font = Enum.Font.Gotham
 					fb.TextSize = 8
 					fb.TextXAlignment = Enum.TextXAlignment.Left
+					fb.BorderSizePixel = 0
 					fb.Parent = fileListFrame
 					Instance.new("UICorner", fb).CornerRadius = UDim.new(0, 4)
 					table.insert(fileEntries, { name = disp, button = fb })
@@ -1904,6 +1965,18 @@ local function startMotionCoreV3()
 		rootPart = character:WaitForChild("HumanoidRootPart")
 		humanoid = character:WaitForChild("Humanoid")
 		replayAnimTracks = {}
+		canDoubleJump = true
+		jumpCountInAir = 0
+
+		if stateChangedConn then stateChangedConn:Disconnect() end
+		stateChangedConn = humanoid.StateChanged:Connect(function(_, newState)
+			if newState == Enum.HumanoidStateType.Landed or newState == Enum.HumanoidStateType.Running or newState == Enum.HumanoidStateType.RunningNoPhysics then
+				canDoubleJump = true
+				jumpCountInAir = 0
+			elseif newState == Enum.HumanoidStateType.Jumping then
+				canDoubleJump = true
+			end
+		end)
 
 		humanoid.Died:Connect(function()
 			isRecording = false
@@ -1912,6 +1985,7 @@ local function startMotionCoreV3()
 			isRollingBack = false
 			isPatching = false
 			isFixRunActive = false
+			canDoubleJump = false
 			stopReplayAnimations()
 			btnRecord.Text = "RECORD GERAKAN"
 			btnPause.Text = "PAUSE / RESUME"
@@ -1920,6 +1994,7 @@ local function startMotionCoreV3()
 		end)
 	end
 
+	setupCharacter(character)
 	player.CharacterAdded:Connect(setupCharacter)
 
 	recordLoopConn = RunService.Heartbeat:Connect(function()
@@ -1959,15 +2034,6 @@ local function startMotionCoreV3()
 				prevF.VisualPart = drawRouteSegment(prevF.Position, currF.Position, speed, segObs)
 			end
 
-			if challengeMode == "TARGET_FRAME" and #recordedData >= challengeTargetFrames then
-				isRecording = false
-				btnRecord.Text = "RECORD GERAKAN"
-				if infoLabel then
-					infoLabel.Text = "Tantangan " .. tostring(challengeTargetFrames) .. " FRAME selesai!"
-					infoLabel.TextColor3 = Color3.fromRGB(52, 211, 153)
-				end
-			end
-
 			updateSlotUI()
 		end
 	end)
@@ -2001,15 +2067,33 @@ local function startMotionCoreV3()
 
 							local dataIndex = math.clamp(math.floor(floatIndex + 0.5), 1, #currentReplaySource)
 							local data = currentReplaySource[dataIndex]
+							local nextData = currentReplaySource[math.clamp(dataIndex + 1, 1, #currentReplaySource)]
 							if not rootPart or not humanoid then break end
 
 							pcall(function()
 								local rawVel = data.RawVelocity or Vector3.zero
-								local currentVel = rootPart.AssemblyLinearVelocity
-								rootPart.AssemblyLinearVelocity = currentVel:Lerp(rawVel, 0.55)
+								local targetCFrame = data.CFrame
 
-								local blendAlpha = math.clamp(0.42 + (math.min(rawVel.Magnitude, 40) / 100), 0.42, 0.78)
-								rootPart.CFrame = rootPart.CFrame:Lerp(data.CFrame, blendAlpha)
+								if isSmoothReplayActive then
+									local alphaT = math.clamp(floatIndex - math.floor(floatIndex), 0, 1)
+									if nextData and nextData.CFrame then
+										targetCFrame = data.CFrame:Lerp(nextData.CFrame, alphaT)
+									end
+									if data.IsObstacle and nextData and nextData.CFrame then
+										-- Redam benturan obstacle agar transisi posisi lebih mulus
+										targetCFrame = rootPart.CFrame:Lerp(nextData.CFrame, 0.35)
+										rawVel = Vector3.new(rawVel.X * 0.75, math.clamp(rawVel.Y, -25, 32), rawVel.Z * 0.75)
+									end
+									local currentVel = rootPart.AssemblyLinearVelocity
+									rootPart.AssemblyLinearVelocity = currentVel:Lerp(rawVel, 0.38)
+									local blendAlpha = data.IsObstacle and 0.28 or math.clamp(0.32 + (math.min(rawVel.Magnitude, 40) / 130), 0.32, 0.62)
+									rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, blendAlpha)
+								else
+									local currentVel = rootPart.AssemblyLinearVelocity
+									rootPart.AssemblyLinearVelocity = currentVel:Lerp(rawVel, 0.55)
+									local blendAlpha = math.clamp(0.42 + (math.min(rawVel.Magnitude, 40) / 100), 0.42, 0.78)
+									rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, blendAlpha)
+								end
 
 								if data.CurrentState == Enum.HumanoidStateType.Jumping then
 									if humanoid:GetState() ~= Enum.HumanoidStateType.Jumping then
@@ -2087,12 +2171,15 @@ local function startMotionCoreV3()
 		isRecording = false
 		isPlaying = false
 		isFixRunActive = false
+		isDoubleJumpActive = false
 		stopReplayAnimations()
 		clearVisualRoute()
 		if humanoid then humanoid.WalkSpeed = 16 end
 		if recordLoopConn then recordLoopConn:Disconnect() end
 		if heartbeatConn then heartbeatConn:Disconnect() end
 		if renderConn then renderConn:Disconnect() end
+		if jumpRequestConn then jumpRequestConn:Disconnect() end
+		if stateChangedConn then stateChangedConn:Disconnect() end
 		screenGui:Destroy()
 	end)
 
@@ -2101,6 +2188,19 @@ local function startMotionCoreV3()
 		if isRecording then
 			isRecording = false
 			btnRecord.Text = "RECORD GERAKAN"
+
+			if isPatching then
+				isPatching = false
+				local finalMerged = {}
+				for _, f in ipairs(patcholdData) do
+					table.insert(finalMerged, f)
+				end
+				for _, f in ipairs(recordedData) do
+					table.insert(finalMerged, f)
+				end
+				recordedData = finalMerged
+			end
+
 			recordingSlots[activeSlotIndex] = recordedData
 			if #recordedData >= 2 then
 				runRouteAndSpeedAnalysis(recordedData)
@@ -2260,6 +2360,24 @@ local function startMotionCoreV3()
 		end
 	end)
 
+	btnDoubleJump.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		isDoubleJumpActive = not isDoubleJumpActive
+		canDoubleJump = isDoubleJumpActive
+		btnDoubleJump.Text = isDoubleJumpActive and "DOUBLE JUMP: [ON]" or "DOUBLE JUMP: [OFF]"
+		btnDoubleJump.BackgroundColor3 = isDoubleJumpActive and Color3.fromRGB(168, 85, 247) or Color3.fromRGB(51, 65, 85)
+		if floatingRegistry["djump"] then
+			floatingRegistry["djump"].label.Text = isDoubleJumpActive and "2X JUMP\n[ON]" or "2X JUMP\n[OFF]"
+		end
+	end)
+
+	btnSmoothReplay.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		isSmoothReplayActive = not isSmoothReplayActive
+		btnSmoothReplay.Text = isSmoothReplayActive and "SMOOTH REPLAY: [ON]" or "SMOOTH REPLAY: [OFF]"
+		btnSmoothReplay.BackgroundColor3 = isSmoothReplayActive and Color3.fromRGB(16, 185, 129) or Color3.fromRGB(51, 65, 85)
+	end)
+
 	btnVisual.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
 		showRoute = not showRoute
@@ -2288,14 +2406,12 @@ local function startMotionCoreV3()
 	end)
 
 	btnSaveFile.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() or not canExecuteSave() then return end
+		if enforceTrialOrKick() then return end
 		if #recordingSlots == 0 then return end
 		local name = fileNameBox.Text ~= "" and fileNameBox.Text or ("MotionCore_" .. os.date("%H-%M-%S"))
 		local encoded = serializeSlots(recordingSlots)
 		if writefile then
 			pcall(writefile, FOLDER_NAME .. "/" .. name .. ".json", encoded)
-			challengeSaveCount = challengeSaveCount + 1
-			refreshChallengeLabel()
 			refreshFileListUI(false)
 			if infoLabel then
 				infoLabel.Text = "Tersimpan: [" .. name .. ".json]"
@@ -2305,7 +2421,7 @@ local function startMotionCoreV3()
 	end)
 
 	btnLoadFile.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() or not canExecuteLoad() then return end
+		if enforceTrialOrKick() then return end
 		local name = fileNameBox.Text
 		if name == "" then return end
 		loadFileByPath(FOLDER_NAME .. "/" .. name .. ".json", name)
@@ -2330,31 +2446,15 @@ local function startMotionCoreV3()
 	end)
 
 	btnImport.MouseButton1Click:Connect(function()
-		if enforceTrialOrKick() or not canExecuteLoad() then return end
+		if enforceTrialOrKick() then return end
 		local encoded = fileNameBox.Text
 		local success, decoded = pcall(function() return HttpService:JSONDecode(encoded) end)
 		if success and loadDecodedSlotsIntoSession(decoded, "Import kode berhasil!") then
-			challengeLoadCount = challengeLoadCount + 1
-			refreshChallengeLabel()
+			-- OK
 		elseif infoLabel then
 			infoLabel.Text = "Kode share JSON tidak valid!"
 			infoLabel.TextColor3 = Color3.fromRGB(248, 113, 113)
 		end
-	end)
-
-	btnChalNoSave.MouseButton1Click:Connect(function()
-		challengeMode = (challengeMode == "NO_SAVE_RUN") and "NONE" or "NO_SAVE_RUN"
-		refreshChallengeLabel()
-	end)
-
-	btnChalTarget.MouseButton1Click:Connect(function()
-		challengeMode = (challengeMode == "TARGET_FRAME") and "NONE" or "TARGET_FRAME"
-		refreshChallengeLabel()
-	end)
-
-	btnChalCP.MouseButton1Click:Connect(function()
-		challengeMode = (challengeMode == "CHECKPOINT_SAVE") and "NONE" or "CHECKPOINT_SAVE"
-		refreshChallengeLabel()
 	end)
 
 	btnFixRun.MouseButton1Click:Connect(function()
@@ -2395,9 +2495,6 @@ local function startMotionCoreV3()
 		recordingSlots = { {} }
 		activeSlotIndex = 1
 		recordedData = recordingSlots[1]
-		challengeSaveCount = 0
-		challengeLoadCount = 0
-		challengeMode = "NONE"
 		clearVisualRoute()
 		updateSlotUI()
 		if infoLabel then
@@ -2424,40 +2521,69 @@ local function startMotionCoreV3()
 		tpStatusLbl.Text = "Teleport ke TITIK AKHIR rute berhasil."
 	end)
 
-	btnTpAllPlr.MouseButton1Click:Connect(function()
+	btnRefPlr.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
-		task.spawn(function()
-			local targets = {}
-			for _, plr in ipairs(Players:GetPlayers()) do
-				if plr ~= player and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
-					table.insert(targets, plr)
-				end
-			end
-			if #targets == 0 then
-				tpStatusLbl.Text = "Tidak ada player lain di server ini."
-				return
-			end
-			for idx, targetPlr in ipairs(targets) do
-				if enforceTrialOrKick() then return end
-				local targetRoot = targetPlr.Character and targetPlr.Character:FindFirstChild("HumanoidRootPart")
-				if rootPart and targetRoot then
-					pcall(function()
-						rootPart.CFrame = targetRoot.CFrame + Vector3.new(0, 2.5, 0)
-					end)
-					tpStatusLbl.Text = "TP Server (" .. tostring(idx) .. "/" .. tostring(#targets) .. "): @" .. targetPlr.Name
-				end
-				task.wait(0.35)
-			end
-			tpStatusLbl.Text = "Selesai teleport ke semua player (" .. tostring(#targets) .. ") di server."
-		end)
+		refreshServerPlayerList()
+	end)
+
+	btnTpTarget.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		if not selectedTargetPlayer then
+			tpStatusLbl.Text = "Pilih dulu salah satu player di daftar bawah!"
+			tpStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+			return
+		end
+		local targetChar = selectedTargetPlayer.Character
+		local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+		if rootPart and targetRoot then
+			pcall(function()
+				rootPart.CFrame = targetRoot.CFrame + Vector3.new(0, 2.5, 0)
+			end)
+			tpStatusLbl.Text = "Teleport ke @" .. selectedTargetPlayer.Name .. " berhasil."
+			tpStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
+		else
+			tpStatusLbl.Text = "Karakter @" .. selectedTargetPlayer.Name .. " belum siap / sudah keluar."
+			tpStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+		end
+	end)
+
+	Players.PlayerAdded:Connect(refreshServerPlayerList)
+	Players.PlayerRemoving:Connect(function(leftPlr)
+		if leftPlr == selectedTargetPlayer then
+			selectedTargetPlayer = nil
+		end
+		refreshServerPlayerList()
 	end)
 
 	local countdownAcc = 0
+	local rgbAcc = 0
 	heartbeatConn = RunService.Heartbeat:Connect(function(dt)
-		countdownAcc = countdownAcc + (dt or 0)
+		local stepDt = dt or 0
+		countdownAcc = countdownAcc + stepDt
 		if countdownAcc >= 1 then
 			countdownAcc = 0
-			enforceTrialOrKick()
+			if enforceTrialOrKick() then return end
+		end
+
+		if isFullMenuRgbActive then
+			rgbAcc = rgbAcc + stepDt
+			if rgbAcc >= 0.05 then
+				rgbAcc = 0
+				local hue = (tick() % 5) / 5
+				local rgbCol = Color3.fromHSV(hue, 0.85, 0.95)
+				local darkTint = Color3.fromHSV(hue, 0.55, 0.18)
+				local barTint = Color3.fromHSV(hue, 0.65, 0.26)
+				routeColor = rgbCol
+				neonStroke.Color = rgbCol
+				mainFrame.BackgroundColor3 = darkTint
+				topBar.BackgroundColor3 = barTint
+				rightSidebar.BackgroundColor3 = barTint
+				for _, entry in pairs(floatingRegistry) do
+					if entry.stroke then entry.stroke.Color = rgbCol end
+					if entry.box then entry.box.BackgroundColor3 = barTint end
+				end
+				refreshTabVisuals()
+			end
 		end
 	end)
 
@@ -2477,6 +2603,7 @@ local function startMotionCoreV3()
 
 	table.insert(recordingSlots, {})
 	updateSlotUI()
+	refreshServerPlayerList()
 	refreshFileListUI(true)
 end
 
