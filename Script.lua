@@ -22,7 +22,7 @@ local REPO_TAG = "RGN_RELEASE_1"
 -- ======================================================================
 local LIST_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/List.json"
 local RELEASE_DOWNLOAD_BASE = "https://github.com/ragnarokoper-afk/Scriptfree/releases/tag/V3.0"
-local CONFIG_JSON_URL = ""
+local CONFIG_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/Config.json"
 
 local ONE_DAY_SECONDS = 86400
 local WIB_OFFSET_SECONDS = 7 * 3600
