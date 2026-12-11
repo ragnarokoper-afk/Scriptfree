@@ -21,7 +21,7 @@ local REPO_TAG = "RGN_RELEASE_1"
 -- KONFIGURASI ONLINE GITHUB (TETAP ONLINE, BUKAN FOLDER DELTA)
 -- ======================================================================
 local LIST_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/List.json"
-local RELEASE_DOWNLOAD_BASE = "https://github.com/ragnarokoper-afk/Scriptfree/releases/download/Peta/"
+local RELEASE_DOWNLOAD_BASE = "https://github.com/ragnarokoper-afk/Scriptfree/releases/tag/V3.0"
 local CONFIG_JSON_URL = ""
 
 local ONE_DAY_SECONDS = 86400
