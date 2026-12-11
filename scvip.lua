@@ -1,9 +1,10 @@
--- [[ MOTION CORE HDRX V3 — RIGHT SIDEBAR UI + FLOATING WIDGETS ]] --
+-- [[ HDRX EDITIONS — MOTION CORE V3 + AUTO-SAVE KEY + DEVICE OVERRIDE + FPS BOOSTER ]] --
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
@@ -16,6 +17,7 @@ local SCRIPT_TIER = "VIP"
 local WIB_OFFSET_SECONDS = 7 * 3600
 local FOLDER_NAME = "MotionCoreHDRX"
 local BIND_STORE_FILE = "MotionCoreHDRX_" .. SCRIPT_TIER .. "_KeyBind.json"
+local SAVED_KEY_FILE = "MotionCoreHDRX_" .. SCRIPT_TIER .. "_SavedSession.json"
 
 local VIP_TIER_SPEC = {
 	id = "VIP",
@@ -93,7 +95,7 @@ local function makeDraggable(frame, handle, onClickCallback)
 end
 
 ------------------------------------------------------------------------
--- 0. WAKTU, EXACT KEY MATCH VIP, AUTO-BIND USERID, HANGUS & KICK
+-- 0. WAKTU, EXACT KEY MATCH VIP, AUTO-SAVE SESSION KEY, HANGUS & KICK
 ------------------------------------------------------------------------
 local function parseHttpDateToEpoch(dateHeader)
 	if type(dateHeader) ~= "string" then return nil end
@@ -275,9 +277,9 @@ local activeExpiresAt = nil
 local activeBoundUid = nil
 local trialExpired = false
 
-local function loadKeyStore()
-	if type(isfile) == "function" and type(readfile) == "function" and isfile(BIND_STORE_FILE) then
-		local ok, raw = pcall(readfile, BIND_STORE_FILE)
+local function readJsonFileSafe(filePath)
+	if type(isfile) == "function" and type(readfile) == "function" and isfile(filePath) then
+		local ok, raw = pcall(readfile, filePath)
 		if ok and type(raw) == "string" then
 			local decOk, data = pcall(function()
 				return HttpService:JSONDecode(raw)
@@ -287,18 +289,42 @@ local function loadKeyStore()
 			end
 		end
 	end
-	return {}
+	return nil
 end
 
-local function saveKeyStore(tbl)
+local function writeJsonFileSafe(filePath, tbl)
 	if type(writefile) == "function" then
 		local encOk, encoded = pcall(function()
 			return HttpService:JSONEncode(tbl)
 		end)
 		if encOk and encoded then
-			pcall(writefile, BIND_STORE_FILE, encoded)
+			pcall(writefile, filePath, encoded)
 		end
 	end
+end
+
+local function clearSavedSessionKey()
+	if type(delfile) == "function" and type(isfile) == "function" and isfile(SAVED_KEY_FILE) then
+		pcall(delfile, SAVED_KEY_FILE)
+	elseif type(writefile) == "function" then
+		pcall(writefile, SAVED_KEY_FILE, "{}")
+	end
+end
+
+local function saveActiveSessionKey(key, expAt, uid)
+	writeJsonFileSafe(SAVED_KEY_FILE, {
+		key = key,
+		expires_at = expAt,
+		user_id = uid,
+	})
+end
+
+local function loadKeyStore()
+	return readJsonFileSafe(BIND_STORE_FILE) or {}
+end
+
+local function saveKeyStore(tbl)
+	writeJsonFileSafe(BIND_STORE_FILE, tbl)
 end
 
 local function markKeyBurned(key, expAt, uid)
@@ -313,11 +339,12 @@ local function markKeyBurned(key, expAt, uid)
 	persisted[key] = record
 	sessionStore[key] = record
 	saveKeyStore(persisted)
+	clearSavedSessionKey()
 end
 
 local function kickPlayer(message)
 	pcall(function()
-		player:Kick(message or "\n[HDRX VIP Security]\nWaktu trial habis. Key hangus.")
+		player:Kick(message or "\n[HDRX EDITIONS Security]\nWaktu key habis. Key hangus.")
 	end)
 end
 
@@ -335,6 +362,7 @@ local function activateAndValidateKey(rawInput)
 	end
 
 	if type(rec) == "table" and rec.burned == true then
+		clearSavedSessionKey()
 		return false, key, rec.expires_at, rec.user_id, "Key VIP ini sudah HANGUS/TERPAKAI."
 	end
 
@@ -344,7 +372,7 @@ local function activateAndValidateKey(rawInput)
 
 	if remaining <= 0 then
 		markKeyBurned(key, expiresAt, type(rec) == "table" and rec.user_id or nil)
-		return false, key, expiresAt, type(rec) == "table" and rec.user_id or nil, "Waktu key VIP habis! Key HANGUS."
+		return false, key, expiresAt, type(rec) == "table" and rec.user_id or nil, "Waktu key VIP habis! Key HANGUS. Masukkan key baru."
 	end
 
 	local currentUid = player.UserId
@@ -372,14 +400,27 @@ local function activateAndValidateKey(rawInput)
 	sessionStore[key] = updatedRec
 	persisted[key] = updatedRec
 	saveKeyStore(persisted)
+	saveActiveSessionKey(key, expiresAt, boundUid)
 
 	return true, key, expiresAt, boundUid, "[VIP] Aktif @" .. player.Name .. " | Sisa: " .. formatHMS(remaining)
 end
 
 ------------------------------------------------------------------------
--- 1. MENU INPUT KEY VIP
+-- 1. MENU INPUT KEY VIP (DENGAN AUTO-LOGIN JIKA KEY MASIH AKTIF)
 ------------------------------------------------------------------------
 local function showKeyInputGate(onSuccess)
+	local saved = readJsonFileSafe(SAVED_KEY_FILE)
+	if type(saved) == "table" and type(saved.key) == "string" and saved.key ~= "" then
+		local validSaved, key, exp, boundUid = activateAndValidateKey(saved.key)
+		if validSaved then
+			activeKey = key
+			activeExpiresAt = exp
+			activeBoundUid = boundUid
+			onSuccess()
+			return
+		end
+	end
+
 	local guiParent = getGuiParent()
 	local existing = guiParent:FindFirstChild("HDRX_KeyInputGui")
 	if existing then existing:Destroy() end
@@ -411,7 +452,7 @@ local function showKeyInputGate(onSuccess)
 	header.Size = UDim2.new(1, -20, 0, 24)
 	header.Position = UDim2.new(0, 10, 0, 6)
 	header.BackgroundTransparency = 1
-	header.Text = "HDRX HUB • VIP KEY ACCESS"
+	header.Text = "HDRX EDITIONS • VIP KEY ACCESS"
 	header.TextColor3 = Color3.fromRGB(255, 255, 255)
 	header.Font = Enum.Font.GothamBold
 	header.TextSize = 10
@@ -422,7 +463,7 @@ local function showKeyInputGate(onSuccess)
 	input.Size = UDim2.new(1, -20, 0, 30)
 	input.Position = UDim2.new(0, 10, 0, 34)
 	input.BackgroundColor3 = Color3.fromRGB(28, 32, 42)
-	input.PlaceholderText = "Paste Key VIP di sini..."
+	input.PlaceholderText = "Paste Key VIP di sini (cukup sekali sampai habis)..."
 	input.Text = ""
 	input.TextColor3 = Color3.fromRGB(255, 255, 255)
 	input.PlaceholderColor3 = Color3.fromRGB(140, 150, 170)
@@ -436,7 +477,7 @@ local function showKeyInputGate(onSuccess)
 	btnSubmit.Size = UDim2.new(1, -20, 0, 30)
 	btnSubmit.Position = UDim2.new(0, 10, 0, 72)
 	btnSubmit.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
-	btnSubmit.Text = "MASUK MENU VIP"
+	btnSubmit.Text = "AKTIFKAN HDRX EDITIONS"
 	btnSubmit.TextColor3 = Color3.fromRGB(255, 255, 255)
 	btnSubmit.Font = Enum.Font.GothamBold
 	btnSubmit.TextSize = 9
@@ -469,14 +510,14 @@ local function showKeyInputGate(onSuccess)
 			if reason:find("HANGUS") or reason:find("habis") then
 				task.wait(0.8)
 				keyGui:Destroy()
-				kickPlayer("\n[HDRX VIP Security]\n" .. reason)
+				kickPlayer("\n[HDRX EDITIONS Security]\n" .. reason)
 			end
 		end
 	end)
 end
 
 ------------------------------------------------------------------------
--- 2. SCRIPT UTAMA MOTION CORE HDRX V3 (RIGHT SIDEBAR + FLOATING BOXES)
+-- 2. SCRIPT UTAMA HDRX EDITIONS
 ------------------------------------------------------------------------
 local function startMotionCoreV3()
 	if makefolder and isfolder and not isfolder(FOLDER_NAME) then
@@ -521,6 +562,8 @@ local function startMotionCoreV3()
 	local isFixRunActive = false
 	local isSmoothReplayActive = true
 	local isDoubleJumpActive = false
+	local isMobilePcOverrideActive = true
+	local isFpsBoosterActive = false
 	local jumpCountInAir = 0
 	local canDoubleJump = false
 
@@ -744,13 +787,76 @@ local function startMotionCoreV3()
 			if jumpRequestConn then jumpRequestConn:Disconnect() end
 			if stateChangedConn then stateChangedConn:Disconnect() end
 			if screenGui and screenGui.Parent then screenGui:Destroy() end
-			kickPlayer("\n[HDRX VIP Security]\nWaktu key VIP telah habis.\nKey sudah HANGUS.")
+			kickPlayer("\n[HDRX EDITIONS Security]\nWaktu key VIP telah habis.\nKey sudah HANGUS, silakan masukkan key baru.")
 			return true
 		end
 		return false
 	end
 
 	if enforceTrialOrKick() then return end
+
+	--------------------------------------------------------------------
+	-- OVERRIDE DETEKSI PC/HP (KEKAL TOUCH + KEYBOARD FISIK) & FPS BOOSTER
+	--------------------------------------------------------------------
+	local function applyMobilePcTouchOverride()
+		if not isMobilePcOverrideActive then return end
+		pcall(function()
+			local pGui = player:FindFirstChild("PlayerGui")
+			if pGui then
+				local touchGui = pGui:FindFirstChild("TouchGui")
+				if touchGui and touchGui:IsA("ScreenGui") then
+					touchGui.Enabled = true
+				end
+			end
+			if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+				UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+			end
+		end)
+	end
+
+	local function applyFixLagAndFpsBooster()
+		isFpsBoosterActive = true
+		pcall(function()
+			Lighting.GlobalShadows = false
+			Lighting.FogEnd = 100000
+			for _, eff in ipairs(Lighting:GetChildren()) do
+				if eff:IsA("PostEffect") or eff:IsA("Atmosphere") or eff:IsA("BloomEffect") or eff:IsA("SunRaysEffect") or eff:IsA("DepthOfFieldEffect") then
+					eff.Enabled = false
+				end
+			end
+		end)
+		pcall(function()
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
+					obj.Enabled = false
+				elseif obj:IsA("BasePart") then
+					obj.Material = Enum.Material.SmoothPlastic
+					obj.CastShadow = false
+				end
+			end
+		end)
+		pcall(function()
+			if setfpscap then
+				setfpscap(120)
+			end
+		end)
+	end
+
+	local function cleanWatermarksAndBg()
+		pcall(function()
+			local guiParentRef = getGuiParent()
+			for _, guiObj in ipairs(guiParentRef:GetDescendants()) do
+				if guiObj ~= screenGui and not guiObj:IsDescendantOf(screenGui) then
+					local lname = string.lower(guiObj.Name)
+					if lname:find("watermark") or lname:find("bg") or lname:find("background") then
+						if guiObj:IsA("GuiObject") then
+							guiObj.Visible = false
+						end
+					end
+				end
+			end
+		end)
+	end
 
 	local function serializeSlots(slots)
 		local exportPackage = {}
@@ -1013,7 +1119,7 @@ local function startMotionCoreV3()
 	end
 
 	--------------------------------------------------------------------
-	-- MAIN FRAME ALA SCREENSHOT (SIDEBAR KANAN + KONTEN KIRI)
+	-- MAIN FRAME HDRX EDITIONS (SIDEBAR KANAN + KONTEN KIRI)
 	--------------------------------------------------------------------
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Size = UDim2.new(0, 456, 0, 314)
@@ -1042,7 +1148,7 @@ local function startMotionCoreV3()
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.new(0.68, 0, 1, 0)
 	title.Position = UDim2.new(0, 12, 0, 0)
-	title.Text = "HDRX HUB • MOTION CORE V3"
+	title.Text = "HDRX EDITIONS"
 	title.TextColor3 = Color3.fromRGB(255, 255, 255)
 	title.Font = Enum.Font.GothamBold
 	title.TextSize = 10
@@ -1078,7 +1184,7 @@ local function startMotionCoreV3()
 	restoreBtn.Size = UDim2.new(0, 118, 0, 28)
 	restoreBtn.Position = UDim2.new(0, 10, 0.12, 0)
 	restoreBtn.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
-	restoreBtn.Text = "BUKA HDRX HUB"
+	restoreBtn.Text = "HDRX EDITIONS"
 	restoreBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	restoreBtn.Font = Enum.Font.GothamBold
 	restoreBtn.TextSize = 9
@@ -1122,7 +1228,7 @@ local function startMotionCoreV3()
 		scroll.BackgroundTransparency = 1
 		scroll.BorderSizePixel = 0
 		scroll.ScrollBarThickness = 4
-		scroll.CanvasSize = UDim2.new(1, 0, 0, canvasHeight or 320)
+		scroll.CanvasSize = UDim2.new(0, 0, 0, canvasHeight or 320)
 		scroll.ScrollingDirection = Enum.ScrollingDirection.Y
 		scroll.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
 		scroll.Visible = false
@@ -1131,9 +1237,9 @@ local function startMotionCoreV3()
 	end
 
 	local pageRecorder   = createScrollTab(240)
-	local pagePengaturan = createScrollTab(240)
+	local pagePengaturan = createScrollTab(270)
 	local pageSaveLoad   = createScrollTab(330)
-	local pageFixBug     = createScrollTab(220)
+	local pageFixBug     = createScrollTab(250)
 	local pageTeleport   = createScrollTab(260)
 	local pageSetWarna   = createScrollTab(240)
 
@@ -1303,17 +1409,17 @@ local function startMotionCoreV3()
 	end)
 
 	--------------------------------------------------------------------
-	-- TAB 2: PENGATURAN (SPEED + FLOATING, DOUBLE JUMP + FLOATING, SMOOTH REPLAY, VISUAL, LOOP, INFO)
+	-- TAB 2: PENGATURAN (SPEED + FLOATING, DOUBLE JUMP + FLOATING, PC/HP OVERRIDE, SMOOTH, VISUAL, LOOP, INFO)
 	--------------------------------------------------------------------
 	local habegInputBox = Instance.new("TextBox")
-	habegInputBox.Size = UDim2.new(0, 252, 0, 26)
-	habegInputBox.Position = UDim2.new(0, 4, 0, 6)
+	habegInputBox.Size = UDim2.new(0, 252, 0, 24)
+	habegInputBox.Position = UDim2.new(0, 4, 0, 4)
 	habegInputBox.BackgroundColor3 = Color3.fromRGB(28, 33, 44)
 	habegInputBox.TextColor3 = Color3.fromRGB(52, 211, 153)
 	habegInputBox.PlaceholderText = "Replay Speed (contoh: 1.15)"
 	habegInputBox.Text = "1.15"
 	habegInputBox.Font = Enum.Font.GothamBold
-	habegInputBox.TextSize = 9
+	habegInputBox.TextSize = 8
 	habegInputBox.ClearTextOnFocus = false
 	habegInputBox.Parent = pagePengaturan
 	Instance.new("UICorner", habegInputBox).CornerRadius = UDim.new(0, 5)
@@ -1321,7 +1427,7 @@ local function startMotionCoreV3()
 	local speedPresets = { 1.0, 1.15, 1.35, 1.5 }
 	local speedPresetIdx = 2
 
-	createFloatToggleBtn(pagePengaturan, 6, 260, function(state)
+	createFloatToggleBtn(pagePengaturan, 4, 260, function(state)
 		local entry = createFloatingBox("speed", "SPD\n" .. tostring(HABEG_REPLAY_SPEED), Color3.fromRGB(52, 211, 153), function()
 			speedPresetIdx = (speedPresetIdx % #speedPresets) + 1
 			HABEG_REPLAY_SPEED = speedPresets[speedPresetIdx]
@@ -1333,23 +1439,24 @@ local function startMotionCoreV3()
 		entry.box.Visible = state
 	end)
 
-	local btnDoubleJump = createActionButton(pagePengaturan, "DOUBLE JUMP: [OFF]", Color3.fromRGB(51, 65, 85), 36, 4, 252, 26)
-	createFloatToggleBtn(pagePengaturan, 36, 260, function(state)
+	local btnDoubleJump = createActionButton(pagePengaturan, "DOUBLE JUMP: [OFF]", Color3.fromRGB(51, 65, 85), 32, 4, 252, 24)
+	createFloatToggleBtn(pagePengaturan, 32, 260, function(state)
 		local entry = createFloatingBox("djump", isDoubleJumpActive and "2X JUMP\n[ON]" or "2X JUMP\n[OFF]", Color3.fromRGB(168, 85, 247), function()
 			btnDoubleJump.MouseButton1Click:Fire()
 		end)
 		entry.box.Visible = state
 	end)
 
-	local btnSmoothReplay = createActionButton(pagePengaturan, "SMOOTH REPLAY: [ON]", Color3.fromRGB(16, 185, 129), 66, 4, 148, 26)
-	local btnVisual       = createActionButton(pagePengaturan, "VISUAL RUTE: [ON]", Color3.fromRGB(51, 65, 85), 66, 156, 148, 26)
-	local btnLoop         = createActionButton(pagePengaturan, "AUTO LOOP: [OFF]", Color3.fromRGB(51, 65, 85), 96, 4, 148, 26)
-	local btnCekInfo      = createActionButton(pagePengaturan, "CEK WAKTU & UID", Color3.fromRGB(234, 179, 8), 96, 156, 148, 26)
+	local btnDeviceOverride = createActionButton(pagePengaturan, "PC/HP OVERRIDE (TOUCH+KB): [ON]", Color3.fromRGB(14, 165, 233), 60, 4, 300, 24)
+	local btnSmoothReplay   = createActionButton(pagePengaturan, "SMOOTH REPLAY: [ON]", Color3.fromRGB(16, 185, 129), 88, 4, 148, 24)
+	local btnVisual         = createActionButton(pagePengaturan, "VISUAL RUTE: [ON]", Color3.fromRGB(51, 65, 85), 88, 156, 148, 24)
+	local btnLoop           = createActionButton(pagePengaturan, "AUTO LOOP: [OFF]", Color3.fromRGB(51, 65, 85), 116, 4, 148, 24)
+	local btnCekInfo        = createActionButton(pagePengaturan, "CEK WAKTU & UID", Color3.fromRGB(234, 179, 8), 116, 156, 148, 24)
 	btnCekInfo.TextColor3 = Color3.fromRGB(15, 23, 42)
 
 	local configInfoLbl = Instance.new("TextLabel")
-	configInfoLbl.Size = UDim2.new(0, 300, 0, 52)
-	configInfoLbl.Position = UDim2.new(0, 4, 0, 128)
+	configInfoLbl.Size = UDim2.new(0, 300, 0, 56)
+	configInfoLbl.Position = UDim2.new(0, 4, 0, 144)
 	configInfoLbl.BackgroundTransparency = 1
 	configInfoLbl.Text = "@" .. player.Name .. " | UID: " .. tostring(player.UserId)
 	configInfoLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
@@ -1450,17 +1557,20 @@ local function startMotionCoreV3()
 	infoLabel.Parent = pageSaveLoad
 
 	--------------------------------------------------------------------
-	-- TAB 4: FIX BUG (FIX RUN, PEMOTONG/MENGGANTI RUTE, RESET TOTAL)
+	-- TAB 4: FIX BUG (FIX RUN, POTONG/GANTI RUTE, FIX LAG/FRAME, FPS BOOSTER, HAPUS WM/BG, RESET TOTAL)
 	--------------------------------------------------------------------
-	local btnFixRun     = createActionButton(pageFixBug, "FIX RUN: [OFF]", Color3.fromRGB(51, 65, 85), 8, 4, 300, 28)
-	local btnCutReplace = createActionButton(pageFixBug, "POTONG / GANTI RUTE (DARI TITIK TERDEKAT)", Color3.fromRGB(234, 88, 12), 42, 4, 300, 28)
-	local btnResetTotal = createActionButton(pageFixBug, "RESET TOTAL DATA & RUTE", Color3.fromRGB(220, 38, 38), 76, 4, 300, 28)
+	local btnFixRun     = createActionButton(pageFixBug, "FIX RUN: [OFF]", Color3.fromRGB(51, 65, 85), 6, 4, 147, 24)
+	local btnCutReplace = createActionButton(pageFixBug, "POTONG / GANTI RUTE", Color3.fromRGB(234, 88, 12), 6, 157, 147, 24)
+	local btnFixLagFrame= createActionButton(pageFixBug, "FIX LAG & FIX FRAME", Color3.fromRGB(16, 185, 129), 34, 4, 147, 24)
+	local btnFpsBoost   = createActionButton(pageFixBug, "STABILIZER FPS BOOSTER", Color3.fromRGB(14, 165, 233), 34, 157, 147, 24)
+	local btnCleanWmBg  = createActionButton(pageFixBug, "HAPUS WATERMARK & BG", Color3.fromRGB(124, 58, 237), 62, 4, 147, 24)
+	local btnResetTotal = createActionButton(pageFixBug, "RESET TOTAL", Color3.fromRGB(220, 38, 38), 62, 157, 147, 24)
 
 	local fixBugDesc = Instance.new("TextLabel")
-	fixBugDesc.Size = UDim2.new(0, 300, 0, 72)
-	fixBugDesc.Position = UDim2.new(0, 4, 0, 110)
+	fixBugDesc.Size = UDim2.new(0, 300, 0, 82)
+	fixBugDesc.Position = UDim2.new(0, 4, 0, 92)
 	fixBugDesc.BackgroundTransparency = 1
-	fixBugDesc.Text = "• FIX RUN: Gerak lurus aman ke arah kamera tanpa bug vektor nol.\n• POTONG / GANTI RUTE: Potong sisa rute setelah posisi terdekat lalu rekam pengganti.\n• RESET TOTAL: Bersihkan seluruh slot & rute visual."
+	fixBugDesc.Text = "• FIX RUN: Gerak lurus aman ke arah kamera.\n• POTONG / GANTI RUTE: Potong sisa rute lalu rekam pengganti.\n• FIX LAG & FIX FRAME + FPS BOOSTER: Matikan efek berat, shadow, dan partikel berlebih.\n• HAPUS WATERMARK & BG: Bersihkan watermark/background tambahan."
 	fixBugDesc.TextColor3 = Color3.fromRGB(148, 163, 184)
 	fixBugDesc.Font = Enum.Font.Gotham
 	fixBugDesc.TextSize = 8
@@ -2080,7 +2190,6 @@ local function startMotionCoreV3()
 										targetCFrame = data.CFrame:Lerp(nextData.CFrame, alphaT)
 									end
 									if data.IsObstacle and nextData and nextData.CFrame then
-										-- Redam benturan obstacle agar transisi posisi lebih mulus
 										targetCFrame = rootPart.CFrame:Lerp(nextData.CFrame, 0.35)
 										rawVel = Vector3.new(rawVel.X * 0.75, math.clamp(rawVel.Y, -25, 32), rawVel.Z * 0.75)
 									end
@@ -2371,6 +2480,14 @@ local function startMotionCoreV3()
 		end
 	end)
 
+	btnDeviceOverride.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		isMobilePcOverrideActive = not isMobilePcOverrideActive
+		btnDeviceOverride.Text = isMobilePcOverrideActive and "PC/HP OVERRIDE (TOUCH+KB): [ON]" or "PC/HP OVERRIDE (TOUCH+KB): [OFF]"
+		btnDeviceOverride.BackgroundColor3 = isMobilePcOverrideActive and Color3.fromRGB(14, 165, 233) or Color3.fromRGB(51, 65, 85)
+		applyMobilePcTouchOverride()
+	end)
+
 	btnSmoothReplay.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
 		isSmoothReplayActive = not isSmoothReplayActive
@@ -2489,6 +2606,27 @@ local function startMotionCoreV3()
 		end
 	end)
 
+	btnFixLagFrame.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		applyFixLagAndFpsBooster()
+		btnFixLagFrame.Text = "FIX LAG & FRAME: [DONE]"
+		btnFixLagFrame.BackgroundColor3 = Color3.fromRGB(5, 150, 105)
+	end)
+
+	btnFpsBoost.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		applyFixLagAndFpsBooster()
+		btnFpsBoost.Text = "FPS BOOSTER: [ACTIVE]"
+		btnFpsBoost.BackgroundColor3 = Color3.fromRGB(2, 132, 199)
+	end)
+
+	btnCleanWmBg.MouseButton1Click:Connect(function()
+		if enforceTrialOrKick() then return end
+		cleanWatermarksAndBg()
+		btnCleanWmBg.Text = "WM & BG: [CLEANED]"
+		btnCleanWmBg.BackgroundColor3 = Color3.fromRGB(109, 40, 217)
+	end)
+
 	btnResetTotal.MouseButton1Click:Connect(function()
 		if enforceTrialOrKick() then return end
 		if isRecording or isPlaying then return end
@@ -2557,12 +2695,21 @@ local function startMotionCoreV3()
 
 	local countdownAcc = 0
 	local rgbAcc = 0
+	local overrideAcc = 0
 	heartbeatConn = RunService.Heartbeat:Connect(function(dt)
 		local stepDt = dt or 0
 		countdownAcc = countdownAcc + stepDt
 		if countdownAcc >= 1 then
 			countdownAcc = 0
 			if enforceTrialOrKick() then return end
+		end
+
+		if isMobilePcOverrideActive then
+			overrideAcc = overrideAcc + stepDt
+			if overrideAcc >= 0.4 then
+				overrideAcc = 0
+				applyMobilePcTouchOverride()
+			end
 		end
 
 		if isFullMenuRgbActive then
