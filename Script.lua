@@ -1,10 +1,7 @@
--- [[ MOTION CORE HDRX - SEPARATED FREE & VIP + EXACT MATCH KEY VALIDATION + SEARCH + FIX RUN + ONLINE LIST.JSON & RELEASE LAZY LOAD ]] --
+-- [[ MOTION CORE HDRX - SEPARATED FREE & VIP + EXACT MATCH KEY VALIDATION + SEARCH + FIX RUN ]] --
 local _0xPlayers = game:GetService("Players")
 local _0xRunService = game:GetService("RunService")
 local _0xHttpService = game:GetService("HttpService")
-local _0xReplicatedStorage = game:GetService("ReplicatedStorage")
-local _0xVirtualInputManager = game:GetService("VirtualInputManager")
-local _0xCoreGui = game:GetService("CoreGui")
 
 local _0xPlayer = _0xPlayers.LocalPlayer
 if not _0xPlayer then
@@ -14,21 +11,12 @@ end
 
 -- Pilih tier skrip ini: "FREE" untuk script FREE, atau "VIP" untuk script VIP
 local SCRIPT_TIER = "FREE"
--- Penanda unik per repositori agar GUI & file bind tidak bentrok antar repo
-local REPO_TAG = "RGN_RELEASE_1"
 
--- ======================================================================
--- KONFIGURASI ONLINE GITHUB (TETAP ONLINE, BUKAN FOLDER DELTA)
--- ======================================================================
-local LIST_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/List.json"
-local RELEASE_DOWNLOAD_BASE = "https://github.com/ragnarokoper-afk/Scriptfree/releases/tag/V3.0"
-local CONFIG_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/Config.json"
-
-local ONE_DAY_SECONDS = 86400
 local WIB_OFFSET_SECONDS = 7 * 3600
-local _0xFolderName = "MotionCoreHDRX_" .. SCRIPT_TIER .. "_" .. REPO_TAG
-local BIND_STORE_FILE = "MotionCoreHDRX_" .. SCRIPT_TIER .. "_" .. REPO_TAG .. "_KeyBind.json"
+local _0xFolderName = "MotionCoreHDRX"
+local BIND_STORE_FILE = "MotionCoreHDRX_" .. SCRIPT_TIER .. "_KeyBind.json"
 
+-- Harus sama persis dengan TIER_SECRETS di Key Generator
 local TIER_SPECS = {
 	FREE = {
 		id = "FREE",
@@ -51,61 +39,6 @@ local TIER_SPECS = {
 local function _0xGetActiveTierSpec()
 	local key = tostring(SCRIPT_TIER or "FREE"):upper()
 	return TIER_SPECS[key] or TIER_SPECS.FREE
-end
-
-local function _0xGetGuiParent()
-	if type(gethui) == "function" then
-		local _0xOk, _0xHui = pcall(gethui)
-		if _0xOk and typeof(_0xHui) == "Instance" then
-			return _0xHui
-		end
-	end
-	local _0xCgOk = pcall(function()
-		local _ = _0xCoreGui:FindFirstChild("RobloxGui")
-	end)
-	if _0xCgOk then
-		return _0xCoreGui
-	end
-	return _0xPlayer:WaitForChild("PlayerGui")
-end
-
-local function _0xToRawGitHubUrl(_0xUrl)
-	if type(_0xUrl) ~= "string" then return "" end
-	local _0xTrimmed = _0xUrl:match("^%s*(.-)%s*$") or ""
-	if _0xTrimmed:find("github%.com") and _0xTrimmed:find("/blob/") then
-		_0xTrimmed = _0xTrimmed:gsub("https://github%.com/", "https://raw.githubusercontent.com/"):gsub("/blob/", "/")
-	end
-	return _0xTrimmed
-end
-
-local function _0xHttpGetSafe(_0xUrl, _0xConvertBlobRaw)
-	local _0xCleanUrl = (type(_0xUrl) == "string") and (_0xUrl:match("^%s*(.-)%s*$") or "") or ""
-	if _0xConvertBlobRaw then
-		_0xCleanUrl = _0xToRawGitHubUrl(_0xCleanUrl)
-	end
-	if _0xCleanUrl == "" then
-		return false, "URL kosong."
-	end
-
-	local _0xOkGet, _0xResGet = pcall(function()
-		return game:HttpGet(_0xCleanUrl)
-	end)
-	if _0xOkGet and type(_0xResGet) == "string" and #_0xResGet > 0 then
-		return true, _0xResGet
-	end
-
-	local _0xReq = (syn and syn.request) or (http and http.request) or http_request or request
-	if type(_0xReq) == "function" then
-		local _0xOkReq, _0xResReq = pcall(_0xReq, {
-			Url = _0xCleanUrl,
-			Method = "GET",
-		})
-		if _0xOkReq and type(_0xResReq) == "table" and type(_0xResReq.Body) == "string" and #_0xResReq.Body > 0 then
-			return true, _0xResReq.Body
-		end
-	end
-
-	return false, "Gagal mengambil data dari GitHub."
 end
 
 ------------------------------------------------------------------------
@@ -399,15 +332,11 @@ end
 ------------------------------------------------------------------------
 local function _0xShowKeyInputGate(_0xOnSuccess)
 	local _0xSpec = _0xGetActiveTierSpec()
-	local _0xGuiParent = _0xGetGuiParent()
-	local _0xKeyGuiName = "HDRX_KeyInputGui_" .. _0xSpec.id .. "_" .. REPO_TAG
-	local _0xExisting = _0xGuiParent:FindFirstChild(_0xKeyGuiName)
-	if _0xExisting then _0xExisting:Destroy() end
-
+	local _0xPlayerGui = _0xPlayer:WaitForChild("PlayerGui")
 	local _0xKeyGui = Instance.new("ScreenGui")
-	_0xKeyGui.Name = _0xKeyGuiName
+	_0xKeyGui.Name = "HDRX_KeyInputGui"
 	_0xKeyGui.ResetOnSpawn = false
-	_0xKeyGui.Parent = _0xGuiParent
+	_0xKeyGui.Parent = _0xPlayerGui
 
 	local _0xBoxFrame = Instance.new("Frame")
 	_0xBoxFrame.Size = UDim2.new(0, 264, 0, 156)
@@ -493,14 +422,35 @@ local function _0xShowKeyInputGate(_0xOnSuccess)
 end
 
 ------------------------------------------------------------------------
--- 2. SCRIPT UTAMA MOTION CORE HDRX
+-- 2. SCRIPT UTAMA MOTION CORE HDRX (CUSTOM RELEASE CATALOG + REPLAY + FIX RUN)
 ------------------------------------------------------------------------
 local function _0xStartMotionCore()
 	local _0xSpec = _0xGetActiveTierSpec()
+	if makefolder and isfolder and not isfolder(_0xFolderName) then
+		pcall(makefolder, _0xFolderName)
+	end
 
 	local _0xChar = _0xPlayer.Character or _0xPlayer.CharacterAdded:Wait()
 	local _0xRoot = _0xChar:WaitForChild("HumanoidRootPart")
 	local _0xHumanoid = _0xChar:WaitForChild("Humanoid")
+
+	local _0xListRawUrl = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/List.json"
+	local _0xConfigRawUrl = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/Config.json"
+	local _0xScriptRawUrl = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/Script.lua"
+	local _0xReleaseTagUrl = "https://github.com/ragnarokoper-afk/Scriptfree/releases/tag/V3.0"
+	local _0xReleaseBaseUrl = "https://github.com/ragnarokoper-afk/Scriptfree/releases/download/V3.0/"
+
+	local _0xMapCatalog = {
+		{ label = "Map Contoh 1", file = "map_contoh_1.json" },
+		{ label = "Map Contoh 2", file = "map_contoh_2.json" },
+		-- Tambahkan atau edit daftar map yang ingin ditampilkan di menu di bawah ini:
+		-- { label = "Nama Map Custom", file = "nama_file_di_release_V3_0.json" },
+		-- { label = "Map URL Langsung", url = "https://.../file_custom.json" },
+	}
+
+	local _0xRawJsonCache = {}
+	local _0xIsFetchingMap = false
+	local _0xIsRefreshingList = false
 
 	local _0xRecordedData = {}
 	local _0xIsPlaying = false
@@ -720,15 +670,10 @@ local function _0xStartMotionCore()
 		return false
 	end
 
-	local _0xGuiParent = _0xGetGuiParent()
-	local _0xMainGuiName = "HDRX_ReplayPlayer_" .. _0xSpec.id .. "_" .. REPO_TAG
-	local _0xExistingMain = _0xGuiParent:FindFirstChild(_0xMainGuiName)
-	if _0xExistingMain then _0xExistingMain:Destroy() end
-
 	_0xGui = Instance.new("ScreenGui")
-	_0xGui.Name = _0xMainGuiName
+	_0xGui.Name = "HDRX_ReplayPlayer"
 	_0xGui.ResetOnSpawn = false
-	_0xGui.Parent = _0xGuiParent
+	_0xGui.Parent = _0xPlayer:WaitForChild("PlayerGui")
 
 	local function _0xIsExcludedControl(_0xObj)
 		local _0xChain = string.lower(_0xObj.Name)
@@ -894,7 +839,7 @@ local function _0xStartMotionCore()
 	local _0xTitle = Instance.new("TextLabel")
 	_0xTitle.Size = UDim2.new(0.7, 0, 1, 0)
 	_0xTitle.Position = UDim2.new(0, 10, 0, 0)
-	_0xTitle.Text = "HDRX REPLAY [" .. _0xSpec.id .. " | " .. REPO_TAG .. "]"
+	_0xTitle.Text = "HDRX REPLAY [" .. _0xSpec.id .. "]"
 	_0xTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
 	_0xTitle.Font = Enum.Font.GothamBold
 	_0xTitle.TextSize = 10
@@ -979,7 +924,7 @@ local function _0xStartMotionCore()
 	_0xSearchBox.Size = UDim2.new(1, 0, 0, 22)
 	_0xSearchBox.Position = UDim2.new(0, 0, 0, 0)
 	_0xSearchBox.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-	_0xSearchBox.PlaceholderText = "🔍 Cari nama map dari GitHub List.json..."
+	_0xSearchBox.PlaceholderText = "🔍 Cari nama map / file..."
 	_0xSearchBox.Text = ""
 	_0xSearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 	_0xSearchBox.PlaceholderColor3 = Color3.fromRGB(140, 140, 160)
@@ -1022,7 +967,7 @@ local function _0xStartMotionCore()
 	local _0xNoMatchLbl = Instance.new("TextLabel")
 	_0xNoMatchLbl.Size = UDim2.new(1, 0, 0, 24)
 	_0xNoMatchLbl.BackgroundTransparency = 1
-	_0xNoMatchLbl.Text = "Map tidak ditemukan di List.json GitHub."
+	_0xNoMatchLbl.Text = "Map / file tidak ditemukan."
 	_0xNoMatchLbl.TextColor3 = Color3.fromRGB(165, 165, 175)
 	_0xNoMatchLbl.Font = Enum.Font.Gotham
 	_0xNoMatchLbl.TextSize = 8
@@ -1048,7 +993,7 @@ local function _0xStartMotionCore()
 
 	_0xSearchBox:GetPropertyChangedSignal("Text"):Connect(_0xApplySearchFilter)
 
-	local _0xBtnRefresh = _0xCreateBtn(_0xContent, "🔄 REFRESH GITHUB LIST.JSON", Color3.fromRGB(58, 12, 163), 112, 0, 260, 22)
+	local _0xBtnRefresh = _0xCreateBtn(_0xContent, "🔄 REFRESH FILE LIST", Color3.fromRGB(58, 12, 163), 112, 0, 260, 22)
 	local _0xBtnPlay    = _0xCreateBtn(_0xContent, "▶️ PLAY REPLAY", Color3.fromRGB(6, 214, 160), 138, 0, 260, 26)
 	local _0xBtnPause   = _0xCreateBtn(_0xContent, "⏸ PAUSE REPLAY", Color3.fromRGB(255, 183, 3), 168, 0, 127, 26)
 	_0xBtnPause.TextColor3 = Color3.fromRGB(20, 20, 25)
@@ -1099,11 +1044,8 @@ local function _0xStartMotionCore()
 		return Enum.HumanoidStateType.Running
 	end
 
-	-- Parser rute seperti semula untuk struktur [[{...}]] atau [{...}]
 	local function _0xParseJSON(_0xStr)
-		local _0xSucc, _0xRaw = pcall(function()
-			return _0xHttpService:JSONDecode(_0xStr)
-		end)
+		local _0xSucc, _0xRaw = pcall(function() return _0xHttpService:JSONDecode(_0xStr) end)
 		if _0xSucc and type(_0xRaw) == "table" then
 			local _0xParsed = {}
 			local _0xSlot = (_0xRaw[1] and _0xRaw[1][1] and type(_0xRaw[1][1]) == "table") and _0xRaw[1] or _0xRaw
@@ -1133,126 +1075,91 @@ local function _0xStartMotionCore()
 		return false
 	end
 
-	local _0xIsLoadingList = false
-	local _0xIsLoadingMap = false
-
-	local function _0xCheckRemoteConfig(_0xOnDone)
-		if type(CONFIG_JSON_URL) ~= "string" or CONFIG_JSON_URL:match("^%s*(.-)%s*$") == "" then
-			_0xOnDone(true, nil)
-			return
-		end
-
-		local _0xOk, _0xRaw = _0xHttpGetSafe(CONFIG_JSON_URL, true)
-		if not _0xOk then
-			_0xOnDone(true, nil)
-			return
-		end
-
-		local _0xDecOk, _0xCfg = pcall(function()
-			return _0xHttpService:JSONDecode(_0xRaw)
-		end)
-		if _0xDecOk and type(_0xCfg) == "table" then
-			if _0xCfg.aktif == false then
-				_0xOnDone(false, "Script sedang dinonaktifkan di Config.json.")
-				return
-			end
-			if type(_0xCfg.nama_script) == "string" and _0xCfg.nama_script ~= "" then
-				local _0xVer = (type(_0xCfg.versi) == "string" and _0xCfg.versi ~= "") and (" v" .. _0xCfg.versi) or ""
-				_0xTitle.Text = _0xCfg.nama_script .. _0xVer .. " [" .. _0xSpec.id .. "]"
-			end
-			_0xOnDone(true, _0xCfg.pesan_sambutan)
-			return
-		end
-
-		_0xOnDone(true, nil)
+	local function _0xEncodeSpaces(_0xStr)
+		return (_0xStr:gsub(" ", "%%20"))
 	end
 
-	local function _0xDecodeFileNameList(_0xRawText)
-		if type(_0xRawText) ~= "string" or _0xRawText == "" then
-			return nil
-		end
-
-		local _0xCleanText = _0xRawText:gsub("^\239\187\191", "")
-		local _0xOk, _0xDecoded = pcall(function()
-			return _0xHttpService:JSONDecode(_0xCleanText)
+	local function _0xFormatLabelFromFile(_0xFileName)
+		local _0xBase = _0xFileName:gsub("%.json$", ""):gsub("[._-]+", " "):gsub("^%s*(.-)%s*$", "%1")
+		local _0xFormatted = _0xBase:gsub("(%a)([%w']*)", function(_0xF, _0xR)
+			return string.upper(_0xF) .. string.lower(_0xR)
 		end)
+		return (_0xFormatted ~= "" and _0xFormatted) or _0xFileName
+	end
 
-		if not _0xOk or type(_0xDecoded) ~= "table" then
-			return nil
+	local function _0xHttpGetSafe(_0xUrl)
+		local _0xOk, _0xRes = pcall(function()
+			return game:HttpGet(_0xUrl, true)
+		end)
+		if _0xOk and type(_0xRes) == "string" and #_0xRes > 0 then
+			return true, _0xRes
 		end
+		local _0xOk2, _0xRes2 = pcall(function()
+			return game:HttpGet(_0xUrl)
+		end)
+		if _0xOk2 and type(_0xRes2) == "string" and #_0xRes2 > 0 then
+			return true, _0xRes2
+		end
+		return false, tostring(_0xRes2 or _0xRes or "HttpGet gagal")
+	end
 
-		local _0xFiles = {}
+	local function _0xBuildReleaseMapList()
+		local _0xFound = {}
 		local _0xSeen = {}
 
-		local function _0xAddName(_0xVal)
-			if type(_0xVal) ~= "string" then return end
-			local _0xClean = _0xVal:match("^%s*(.-)%s*$") or ""
-			if _0xClean == "" then return end
-			if not _0xClean:match("%.json$") then
-				_0xClean = _0xClean .. ".json"
-			end
-			if not _0xSeen[_0xClean] then
-				_0xSeen[_0xClean] = true
-				table.insert(_0xFiles, _0xClean)
+		for _, _0xEntry in ipairs(_0xMapCatalog or {}) do
+			if type(_0xEntry) == "table" then
+				local _0xRawFile = type(_0xEntry.file) == "string" and _0xEntry.file:match("^%s*(.-)%s*$") or ""
+				local _0xRawUrl = type(_0xEntry.url) == "string" and _0xEntry.url:match("^%s*(.-)%s*$") or ""
+
+				if _0xRawFile ~= "" and not _0xRawFile:lower():match("%.json$") then
+					_0xRawFile = _0xRawFile .. ".json"
+				end
+
+				local _0xFinalUrl = _0xRawUrl
+				if _0xFinalUrl == "" and _0xRawFile ~= "" then
+					_0xFinalUrl = _0xReleaseBaseUrl .. _0xEncodeSpaces(_0xRawFile)
+				end
+
+				local _0xKeyId = _0xRawFile ~= "" and _0xRawFile or _0xFinalUrl
+				if _0xFinalUrl ~= "" and _0xKeyId ~= "" and not _0xSeen[_0xKeyId] then
+					_0xSeen[_0xKeyId] = true
+					local _0xLabel = (type(_0xEntry.label) == "string" and _0xEntry.label ~= "")
+						and _0xEntry.label
+						or _0xFormatLabelFromFile(_0xRawFile ~= "" and _0xRawFile or _0xKeyId)
+
+					table.insert(_0xFound, {
+						label = _0xLabel,
+						file = _0xRawFile ~= "" and _0xRawFile or (_0xLabel .. ".json"),
+						url = _0xFinalUrl,
+					})
+				end
 			end
 		end
 
-		if #_0xDecoded > 0 then
-			for _, _0xEntry in ipairs(_0xDecoded) do
-				_0xAddName(_0xEntry)
-			end
-		else
-			for _0xKey, _ in pairs(_0xDecoded) do
-				_0xAddName(_0xKey)
-			end
-		end
-
-		return _0xFiles
-	end
-
-	local function _0xBuildReleaseUrl(_0xFileName)
-		local _0xBase = (RELEASE_DOWNLOAD_BASE or ""):match("^%s*(.-)%s*$") or ""
-		if _0xBase ~= "" and _0xBase:sub(-1) ~= "/" then
-			_0xBase = _0xBase .. "/"
-		end
-		return _0xBase .. _0xFileName
-	end
-
-	-- Mengunduh rute langsung dari GitHub Releases (tetap online, bukan folder Delta)
-	local function _0xDownloadReleaseRouteOnClick(_0xFileName)
-		if _0xEnforceTrialOrKick() then return end
-		if _0xIsLoadingMap then
-			_0xStatusLbl.Text = "Status: Sedang mengunduh rute lain dari GitHub, tunggu..."
-			_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 183, 3)
-			return
-		end
-
-		_0xIsLoadingMap = true
-		_0xStatusLbl.Text = "Status: Mengunduh rute [" .. _0xFileName .. "] dari GitHub Releases..."
-		_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 183, 3)
-
-		task.spawn(function()
-			local _0xUrl = _0xBuildReleaseUrl(_0xFileName)
-			local _0xOk, _0xBody = _0xHttpGetSafe(_0xUrl, false)
-			_0xIsLoadingMap = false
-
-			if not _0xOk then
-				_0xStatusLbl.Text = "Status: Gagal unduh [" .. _0xFileName .. "] (" .. tostring(_0xBody) .. ")"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
-				return
-			end
-
-			if _0xParseJSON(_0xBody) then
-				_0xStatusLbl.Text = "Status: Loaded Online [" .. _0xFileName .. "] (" .. #_0xRecordedData .. " Frame)"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(0, 255, 127)
-			else
-				_0xStatusLbl.Text = "Status: Format JSON rute [" .. _0xFileName .. "] tidak valid!"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
-			end
+		table.sort(_0xFound, function(_0xA, _0xB)
+			return string.lower(_0xA.label) < string.lower(_0xB.label)
 		end)
+
+		return _0xFound
 	end
 
-	local function _0xBuildFileButtons(_0xFileNames, _0xWelcomeMsg)
+	local function _0xFetchReleaseJson(_0xMapInfo)
+		local _0xCacheKey = _0xMapInfo.url or _0xMapInfo.file
+		if _0xRawJsonCache[_0xCacheKey] then
+			return true, _0xRawJsonCache[_0xCacheKey]
+		end
+		local _0xUrl = _0xMapInfo.url or (_0xReleaseBaseUrl .. _0xEncodeSpaces(_0xMapInfo.file))
+		local _0xOk, _0xBody = _0xHttpGetSafe(_0xUrl)
+		if not _0xOk then
+			return false, "Gagal ambil JSON (" .. tostring(_0xBody) .. ")"
+		end
+		_0xBody = _0xBody:gsub("^\239\187\191", "")
+		_0xRawJsonCache[_0xCacheKey] = _0xBody
+		return true, _0xBody
+	end
+
+	local function _0xRenderMapButtons(_0xMapList)
 		_0xFileEntries = {}
 		_0xNoMatchLbl.Visible = false
 		for _, _0xChild in ipairs(_0xFileList:GetChildren()) do
@@ -1261,79 +1168,75 @@ local function _0xStartMotionCore()
 			end
 		end
 
-		for _, _0xFileName in ipairs(_0xFileNames) do
+		for _, _0xMapInfo in ipairs(_0xMapList) do
+			local _0xDisp = _0xMapInfo.label
 			local _0xFB = Instance.new("TextButton")
 			_0xFB.Size = UDim2.new(1, 0, 0, 24)
-			_0xFB.BackgroundColor3 = Color3.fromRGB(29, 53, 87)
-			_0xFB.Text = "🌐 " .. _0xFileName
-			_0xFB.TextColor3 = Color3.fromRGB(220, 245, 255)
-			_0xFB.Font = Enum.Font.GothamBold
+			_0xFB.BackgroundColor3 = Color3.fromRGB(38, 38, 50)
+			_0xFB.Text = "🌐 " .. _0xDisp
+			_0xFB.TextColor3 = Color3.fromRGB(220, 220, 220)
+			_0xFB.Font = Enum.Font.Gotham
 			_0xFB.TextSize = 9
 			_0xFB.TextXAlignment = Enum.TextXAlignment.Left
 			_0xFB.Parent = _0xFileList
 			Instance.new("UICorner", _0xFB).CornerRadius = UDim.new(0, 4)
-			table.insert(_0xFileEntries, { name = _0xFileName, button = _0xFB })
+			table.insert(_0xFileEntries, { name = _0xDisp, button = _0xFB })
 
 			_0xFB.MouseButton1Click:Connect(function()
-				_0xDownloadReleaseRouteOnClick(_0xFileName)
+				if _0xEnforceTrialOrKick() or _0xIsFetchingMap then return end
+				_0xIsFetchingMap = true
+				_0xStatusLbl.Text = "Status: Mengunduh [" .. _0xDisp .. "] (" .. _0xMapInfo.file .. ")..."
+				_0xStatusLbl.TextColor3 = Color3.fromRGB(0, 212, 255)
+				task.spawn(function()
+					local _0xOk, _0xContentOrErr = _0xFetchReleaseJson(_0xMapInfo)
+					if _0xOk then
+						_0xStatusLbl.Text = "Status: Memproses [" .. _0xDisp .. "]..."
+						task.wait()
+						if _0xParseJSON(_0xContentOrErr) then
+							_0xStatusLbl.Text = "Status: Loaded [" .. _0xDisp .. "] (" .. #_0xRecordedData .. " Frame)"
+							_0xStatusLbl.TextColor3 = Color3.fromRGB(0, 255, 127)
+						else
+							_0xStatusLbl.Text = "Status: Format JSON tidak valid!"
+							_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
+						end
+					else
+						_0xStatusLbl.Text = "Status: " .. tostring(_0xContentOrErr)
+						_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
+					end
+					_0xIsFetchingMap = false
+				end)
 			end)
 		end
 
 		_0xFileList.CanvasPosition = Vector2.zero
 		_0xApplySearchFilter()
-
-		local _0xBaseStatus = tostring(#_0xFileNames) .. " map online dari GitHub siap (klik untuk unduh rute)"
-		if type(_0xWelcomeMsg) == "string" and _0xWelcomeMsg ~= "" then
-			_0xStatusLbl.Text = _0xWelcomeMsg .. "\n" .. _0xBaseStatus
-		else
-			_0xStatusLbl.Text = "Status: " .. _0xBaseStatus
-		end
-		_0xStatusLbl.TextColor3 = Color3.fromRGB(112, 224, 0)
 	end
 
-	local function _0xRefreshMapList()
-		if _0xIsLoadingList then return end
-		_0xIsLoadingList = true
-		_0xStatusLbl.Text = "Status: Memuat daftar map online dari GitHub..."
-		_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 183, 3)
-
+	local function _0xLoadFiles(_0xShowFeedback)
+		if _0xIsRefreshingList then return end
+		_0xIsRefreshingList = true
+		if _0xShowFeedback then
+			_0xStatusLbl.Text = "Status: Memuat daftar map release V3.0..."
+			_0xStatusLbl.TextColor3 = Color3.fromRGB(0, 212, 255)
+		end
 		task.spawn(function()
-			local _0xAllowed, _0xBlockReason = true, nil
-			_0xCheckRemoteConfig(function(_0xOkCfg, _0xReason)
-				_0xAllowed = _0xOkCfg
-				_0xBlockReason = _0xReason
-			end)
-
-			if not _0xAllowed then
-				_0xIsLoadingList = false
-				_0xStatusLbl.Text = "Status: " .. tostring(_0xBlockReason or "Nonaktif")
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
-				return
+			local _0xMaps = _0xBuildReleaseMapList()
+			_0xRenderMapButtons(_0xMaps)
+			if #_0xMaps > 0 then
+				_0xStatusLbl.Text = "Status: " .. tostring(#_0xMaps) .. " map tersedia di daftar script"
+				_0xStatusLbl.TextColor3 = Color3.fromRGB(112, 224, 0)
+			else
+				_0xStatusLbl.Text = "Status: _0xMapCatalog masih kosong"
+				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 183, 3)
 			end
-
-			local _0xOk, _0xRawList = _0xHttpGetSafe(LIST_JSON_URL, true)
-			_0xIsLoadingList = false
-
-			if not _0xOk then
-				_0xStatusLbl.Text = "Status: Gagal ambil List.json GitHub (" .. tostring(_0xRawList) .. ")"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
-				return
-			end
-
-			local _0xFileNames = _0xDecodeFileNameList(_0xRawList)
-			if not _0xFileNames or #_0xFileNames == 0 then
-				_0xStatusLbl.Text = "Status: Format List.json GitHub tidak valid!"
-				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
-				return
-			end
-
-			_0xBuildFileButtons(_0xFileNames, nil)
+			_0xIsRefreshingList = false
 		end)
 	end
 
 	_0xBtnRefresh.MouseButton1Click:Connect(function()
 		if not _0xEnforceTrialOrKick() then
-			_0xRefreshMapList()
+			_0xRawJsonCache = {}
+			_0xLoadFiles(true)
 		end
 	end)
 
@@ -1452,7 +1355,7 @@ local function _0xStartMotionCore()
 	_0xBtnPlay.MouseButton1Click:Connect(function()
 		if _0xEnforceTrialOrKick() then return end
 		if #_0xRecordedData == 0 then
-			_0xStatusLbl.Text = "Status: Klik salah satu nama map dulu untuk unduh rute online!"
+			_0xStatusLbl.Text = "Status: Pilih map / file terlebih dahulu!"
 			_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
 			return
 		end
@@ -1567,7 +1470,7 @@ local function _0xStartMotionCore()
 		end)
 	end)
 
-	_0xRefreshMapList()
+	_0xLoadFiles(true)
 end
 
 _0xShowKeyInputGate(_0xStartMotionCore)
