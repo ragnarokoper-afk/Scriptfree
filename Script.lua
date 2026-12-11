@@ -18,20 +18,17 @@ local SCRIPT_TIER = "FREE"
 local REPO_TAG = "RGN_RELEASE_1"
 
 -- ======================================================================
--- KONFIGURASI ONLINE GITHUB (TANPA FOLDER LOKAL DELTA)
--- 1. LIST_JSON_URL mengambil array ["map.json", ...] dari GitHub.
--- 2. Saat nama map diklik, rute diunduh langsung dari RELEASE_DOWNLOAD_BASE .. namaFile.
+-- KONFIGURASI ONLINE GITHUB (TETAP ONLINE, BUKAN FOLDER DELTA)
 -- ======================================================================
 local LIST_JSON_URL = "https://raw.githubusercontent.com/ragnarokoper-afk/Scriptfree/refs/heads/main/List.json"
 local RELEASE_DOWNLOAD_BASE = "https://github.com/ragnarokoper-afk/Scriptfree/releases/download/Peta/"
-local CONFIG_JSON_URL = "" -- Opsional: isi raw URL Config.json jika ingin cek "aktif" & "pesan_sambutan"
+local CONFIG_JSON_URL = ""
 
 local ONE_DAY_SECONDS = 86400
 local WIB_OFFSET_SECONDS = 7 * 3600
 local _0xFolderName = "MotionCoreHDRX_" .. SCRIPT_TIER .. "_" .. REPO_TAG
 local BIND_STORE_FILE = "MotionCoreHDRX_" .. SCRIPT_TIER .. "_" .. REPO_TAG .. "_KeyBind.json"
 
--- Harus sama persis dengan TIER_SECRETS di Key Generator
 local TIER_SPECS = {
 	FREE = {
 		id = "FREE",
@@ -496,7 +493,7 @@ local function _0xShowKeyInputGate(_0xOnSuccess)
 end
 
 ------------------------------------------------------------------------
--- 2. SCRIPT UTAMA MOTION CORE HDRX (100% ONLINE GITHUB LIST.JSON & RELEASE LAZY LOAD)
+-- 2. SCRIPT UTAMA MOTION CORE HDRX
 ------------------------------------------------------------------------
 local function _0xStartMotionCore()
 	local _0xSpec = _0xGetActiveTierSpec()
@@ -525,22 +522,6 @@ local function _0xStartMotionCore()
 
 	local _0xIsFixRunActive = false
 	local _0xLockedMoveDir = nil
-
-	local _0xFallbackMapList = {
-		"abysalv2.json", "amarta.json", "arunika.json", "asbung.json",
-		"asco.json", "astrael.json", "bloodblue.json", "Breesky.json",
-		"capt.json", "chy.json", "ciaa.json", "cymora.json",
-		"derace.json", "diablorace.json", "dini.json", "dragon.json",
-		"Dranix.json", "fiher.json", "gfriend.json", "glacier.json",
-		"glitch.json", "gloryes.json", "habegnaga.json", "jamaica.json",
-		"jawara.json", "jk.json", "loyalty.json", "lunexa.json",
-		"luxyra.json", "MONOCROME.json", "monolith.json", "montel.json",
-		"mount.anikal.json", "mumbula.json", "nom.obstacle.json", "pika.json",
-		"piknik.json", "punspar.json", "revil.json", "runners.json",
-		"RYL.json", "SANTUY.json", "SEVENOCEAN.OBSTACLE.json", "shinobi.json",
-		"sica.json", "sivoria.json", "soreya.json", "SPECTRAL.json",
-		"STARSIX.json", "suna.json", "victory.json"
-	}
 
 	local function _0xComputeFlatCharForward()
 		if not _0xRoot then return Vector3.zAxis * -1 end
@@ -1118,101 +1099,43 @@ local function _0xStartMotionCore()
 		return Enum.HumanoidStateType.Running
 	end
 
+	-- Parser rute seperti semula untuk struktur [[{...}]] atau [{...}]
 	local function _0xParseJSON(_0xStr)
-		if type(_0xStr) ~= "string" or _0xStr == "" then
-			return false
-		end
-
-		local _0xClean = _0xStr:gsub("^\239\187\191", "")
 		local _0xSucc, _0xRaw = pcall(function()
-			return _0xHttpService:JSONDecode(_0xClean)
+			return _0xHttpService:JSONDecode(_0xStr)
 		end)
-
-		if not _0xSucc or type(_0xRaw) ~= "table" then
-			return false
-		end
-
-		local _0xFrames = {}
-
-		local function _0xCollectFrames(_0xNode)
-			if type(_0xNode) ~= "table" then return end
-			if type(_0xNode.Position) == "table" and #_0xNode.Position >= 3 then
-				table.insert(_0xFrames, _0xNode)
-				return
-			end
-			if #_0xNode > 0 then
-				for _, _0xChild in ipairs(_0xNode) do
-					_0xCollectFrames(_0xChild)
-				end
-			elseif type(_0xNode.frames) == "table" then
-				_0xCollectFrames(_0xNode.frames)
-			elseif type(_0xNode.data) == "table" then
-				_0xCollectFrames(_0xNode.data)
-			end
-		end
-
-		_0xCollectFrames(_0xRaw)
-
-		if #_0xFrames == 0 then
-			return false
-		end
-
-		local _0xParsed = {}
-		for _, _0xItem in ipairs(_0xFrames) do
-			local _0xPos = Vector3.new(
-				tonumber(_0xItem.Position[1]) or 0,
-				tonumber(_0xItem.Position[2]) or 0,
-				tonumber(_0xItem.Position[3]) or 0
-			)
-			local _0xVel = Vector3.zero
-			if type(_0xItem.RawVelocity) == "table" and #_0xItem.RawVelocity >= 3 then
-				_0xVel = Vector3.new(
-					tonumber(_0xItem.RawVelocity[1]) or 0,
-					tonumber(_0xItem.RawVelocity[2]) or 0,
-					tonumber(_0xItem.RawVelocity[3]) or 0
-				)
-			end
-
-			local _0xCF = CFrame.new(_0xPos)
-			if type(_0xItem.CFrame) == "table" and #_0xItem.CFrame >= 12 then
-				local _0xNums = {}
-				local _0xAllNum = true
-				for _0xIdx = 1, 12 do
-					local _0xN = tonumber(_0xItem.CFrame[_0xIdx])
-					if not _0xN then
-						_0xAllNum = false
-						break
-					end
-					_0xNums[_0xIdx] = _0xN
-				end
-				if _0xAllNum then
-					_0xCF = CFrame.new(table.unpack(_0xNums))
+		if _0xSucc and type(_0xRaw) == "table" then
+			local _0xParsed = {}
+			local _0xSlot = (_0xRaw[1] and _0xRaw[1][1] and type(_0xRaw[1][1]) == "table") and _0xRaw[1] or _0xRaw
+			for _, _0xItem in ipairs(_0xSlot) do
+				if type(_0xItem) == "table" and type(_0xItem.Position) == "table" and #_0xItem.Position >= 3 then
+					local _0xPos = Vector3.new(_0xItem.Position[1], _0xItem.Position[2], _0xItem.Position[3])
+					local _0xVel = (type(_0xItem.RawVelocity) == "table" and #_0xItem.RawVelocity >= 3)
+						and Vector3.new(_0xItem.RawVelocity[1], _0xItem.RawVelocity[2], _0xItem.RawVelocity[3]) or Vector3.zero
+					local _0xCF = (type(_0xItem.CFrame) == "table" and #_0xItem.CFrame >= 12)
+						and CFrame.new(table.unpack(_0xItem.CFrame)) or CFrame.new(_0xPos)
+					table.insert(_0xParsed, {
+						CFrame = _0xCF,
+						Position = _0xPos,
+						RawVelocity = _0xVel,
+						CurrentState = _0xSafeState(_0xItem.CurrentState),
+						Animations = type(_0xItem.Animations) == "table" and _0xItem.Animations or {},
+					})
 				end
 			end
-
-			table.insert(_0xParsed, {
-				CFrame = _0xCF,
-				Position = _0xPos,
-				RawVelocity = _0xVel,
-				CurrentState = _0xSafeState(_0xItem.CurrentState),
-				Animations = type(_0xItem.Animations) == "table" and _0xItem.Animations or {},
-			})
+			if #_0xParsed > 0 then
+				_0xRecordedData = _0xParsed
+				_0xFilterAndSmoothData(_0xRecordedData)
+				_0xCalcSpeed(_0xRecordedData)
+				return true
+			end
 		end
-
-		if #_0xParsed > 0 then
-			_0xRecordedData = _0xParsed
-			_0xFilterAndSmoothData(_0xRecordedData)
-			_0xCalcSpeed(_0xRecordedData)
-			return true
-		end
-
 		return false
 	end
 
 	local _0xIsLoadingList = false
 	local _0xIsLoadingMap = false
 
-	-- Opsional: cek Config.json online jika URL diisi
 	local function _0xCheckRemoteConfig(_0xOnDone)
 		if type(CONFIG_JSON_URL) ~= "string" or CONFIG_JSON_URL:match("^%s*(.-)%s*$") == "" then
 			_0xOnDone(true, nil)
@@ -1244,7 +1167,6 @@ local function _0xStartMotionCore()
 		_0xOnDone(true, nil)
 	end
 
-	-- Menguraikan array nama file .json murni dari List.json online (tanpa membaca folder lokal Delta)
 	local function _0xDecodeFileNameList(_0xRawText)
 		if type(_0xRawText) ~= "string" or _0xRawText == "" then
 			return nil
@@ -1296,7 +1218,7 @@ local function _0xStartMotionCore()
 		return _0xBase .. _0xFileName
 	end
 
-	-- Online lazy load: mengunduh rute map dari GitHub Releases saat nama map diklik
+	-- Mengunduh rute langsung dari GitHub Releases (tetap online, bukan folder Delta)
 	local function _0xDownloadReleaseRouteOnClick(_0xFileName)
 		if _0xEnforceTrialOrKick() then return end
 		if _0xIsLoadingMap then
@@ -1369,7 +1291,6 @@ local function _0xStartMotionCore()
 		_0xStatusLbl.TextColor3 = Color3.fromRGB(112, 224, 0)
 	end
 
-	-- Memuat daftar nama file dari List.json online saja (tidak membaca folder lokal Delta)
 	local function _0xRefreshMapList()
 		if _0xIsLoadingList then return end
 		_0xIsLoadingList = true
@@ -1394,13 +1315,15 @@ local function _0xStartMotionCore()
 			_0xIsLoadingList = false
 
 			if not _0xOk then
-				_0xBuildFileButtons(_0xFallbackMapList, "Cadangan aktif (Gagal ambil List.json)")
+				_0xStatusLbl.Text = "Status: Gagal ambil List.json GitHub (" .. tostring(_0xRawList) .. ")"
+				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
 				return
 			end
 
 			local _0xFileNames = _0xDecodeFileNameList(_0xRawList)
 			if not _0xFileNames or #_0xFileNames == 0 then
-				_0xBuildFileButtons(_0xFallbackMapList, "Cadangan aktif (Format List.json tidak valid)")
+				_0xStatusLbl.Text = "Status: Format List.json GitHub tidak valid!"
+				_0xStatusLbl.TextColor3 = Color3.fromRGB(255, 75, 75)
 				return
 			end
 
