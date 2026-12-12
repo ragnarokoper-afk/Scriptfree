@@ -1,4 +1,4 @@
--- [[ HDRX EDITIONS — MOTION CORE V5 (PERSISTENT KEY UNTIL EXPIRY + WIDE-JUMP ANTI FALL + MOBILE/PC DEVICE MODE + FULL ORIGINAL LOGIC) ]] --
+-- [[ HDRX EDITIONS — MOTION CORE V6 (10M+ ANTI FALL + ANIMASI TAB: ADIDAS AURA & OLDSCHOOL MULTI-ID + FULL ORIGINAL LOGIC) ]] --
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
@@ -662,7 +662,7 @@ end
 ------------------------------------------------------------------------
 -- 2. SCRIPT UTAMA HDRX EDITIONS
 ------------------------------------------------------------------------
-local function startMotionCoreV5()
+local function startMotionCoreV6()
 	if makefolder and isfolder and not isfolder(FOLDER_NAME) then
 		pcall(makefolder, FOLDER_NAME)
 	end
@@ -706,12 +706,16 @@ local function startMotionCoreV5()
 	local isSmoothReplayActive = true
 	local isDoubleJumpActive = false
 	local isMobilePcOverrideActive = true
-	local spoofedDeviceMode = "MOBILE" -- "MOBILE" atau "PC"
+	local spoofedDeviceMode = "MOBILE"
 	local isFpsBoosterActive = false
 	local isAntiFallActive = true
 	local isRecoveringFall = false
 	local jumpCountInAir = 0
 	local canDoubleJump = false
+
+	-- State Animasi Karakter (ADIDAS AURA & OLDSCHOOL)
+	local activeCustomAnimMode = nil -- "ADIDAS_AURA" | "OLDSCHOOL" | nil
+	local customCharacterTracks = {}
 
 	local currentReplayIndex = 1
 	local currentReplaySource = {}
@@ -754,6 +758,7 @@ local function startMotionCoreV5()
 	local aerialBoostInputBox, targetMinutesBox, btnApplyMinutes, btnClearMinutes, configInfoLbl
 	local btnDoubleJump, btnDeviceOverride, btnDeviceSwitch, btnSmoothReplay, btnVisual, btnLoop, btnCekInfo
 	local btnAntiFall, btnFixRun, btnCutReplace, btnFixLagFrame, btnFpsBoost, btnCleanWmBg, btnResetTotal
+	local btnAnimAdidas, btnAnimOldschool, btnAnimStop, animStatusLbl
 	local tpStatusLbl
 
 	local function getRemainingSeconds()
@@ -776,6 +781,74 @@ local function startMotionCoreV5()
 				end
 			end)
 			replayAnimTracks[animId] = nil
+		end
+	end
+
+	local function clearCustomCharacterAnimations()
+		for _, track in ipairs(customCharacterTracks) do
+			pcall(function()
+				if track then
+					track:Stop(0.1)
+					track:Destroy()
+				end
+			end)
+		end
+		customCharacterTracks = {}
+	end
+
+	local function applyAnimationIdsToCharacter(animIds, modeName, statusText)
+		if enforceTrialOrKick() then return end
+		clearCustomCharacterAnimations()
+
+		local hum = character and character:FindFirstChildOfClass("Humanoid")
+		local animator = hum and hum:FindFirstChildOfClass("Animator")
+		if not animator and hum then
+			animator = Instance.new("Animator")
+			animator.Parent = hum
+		end
+		if not animator then
+			if animStatusLbl then
+				animStatusLbl.Text = "Animator karakter tidak ditemukan."
+				animStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+			end
+			return
+		end
+
+		activeCustomAnimMode = modeName
+		local appliedCount = 0
+		local weightPerTrack = math.clamp(1 / math.max(1, #animIds), 0.15, 1)
+
+		for _, rawId in ipairs(animIds) do
+			local cleanId = tostring(rawId)
+			if not cleanId:find("^rbxassetid://") then
+				cleanId = "rbxassetid://" .. cleanId
+			end
+			pcall(function()
+				local animInst = Instance.new("Animation")
+				animInst.AnimationId = cleanId
+				local track = animator:LoadAnimation(animInst)
+				if track then
+					track.Priority = Enum.AnimationPriority.Action
+					track.Looped = true
+					track:Play(0.08, weightPerTrack, 1)
+					table.insert(customCharacterTracks, track)
+					appliedCount = appliedCount + 1
+				end
+			end)
+		end
+
+		if animStatusLbl then
+			animStatusLbl.Text = statusText or (modeName .. " aktif (" .. tostring(appliedCount) .. " animasi).")
+			animStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
+		end
+	end
+
+	local function stopCustomCharacterAnimations()
+		activeCustomAnimMode = nil
+		clearCustomCharacterAnimations()
+		if animStatusLbl then
+			animStatusLbl.Text = "Animasi kustom dihentikan."
+			animStatusLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 		end
 	end
 
@@ -808,8 +881,7 @@ local function startMotionCoreV5()
 		local rayParams = RaycastParams.new()
 		rayParams.FilterType = Enum.RaycastFilterType.Exclude
 		rayParams.FilterDescendantsInstances = { character }
-		-- Jangkauan raycast diperluas ke bawah agar pijakan / loncatan jauh di atas obstacle tetap terdeteksi aman
-		local hit = workspace:Raycast(rootPart.Position, Vector3.new(0, -14, 0), rayParams)
+		local hit = workspace:Raycast(rootPart.Position, Vector3.new(0, -18, 0), rayParams)
 		return (hit ~= nil and hit.Instance ~= nil and hit.Instance.CanCollide)
 	end
 
@@ -967,6 +1039,7 @@ local function startMotionCoreV5()
 			isFixRunActive = false
 			isDoubleJumpActive = false
 			isAntiFallActive = false
+			clearCustomCharacterAnimations()
 			stopReplayAnimations()
 			clearVisualRoute()
 			pcall(function()
@@ -1343,7 +1416,7 @@ local function startMotionCoreV5()
 	end
 
 	--------------------------------------------------------------------
-	-- ANTI JATUH KE OBSTACLE SEBELUMNYA (TOLERANSI LONCATAN JAUH DIPERLUAS)
+	-- ANTI JATUH KE OBSTACLE SEBELUMNYA (~10 METERAN / ~36 STUDS & DASAR RESPAWN)
 	--------------------------------------------------------------------
 	local function recoverToSafeObstacle()
 		if not isAntiFallActive or isRecoveringFall or not rootPart or not humanoid then return end
@@ -1374,7 +1447,7 @@ local function startMotionCoreV5()
 					pcall(function()
 						rootPart.AssemblyLinearVelocity = Vector3.zero
 						rootPart.AssemblyAngularVelocity = Vector3.zero
-						rootPart.CFrame = targetCf + Vector3.new(0, 1.2, 0)
+						rootPart.CFrame = targetCf + Vector3.new(0, 1.5, 0)
 						humanoid:ChangeState(Enum.HumanoidStateType.Running)
 					end)
 
@@ -1383,7 +1456,7 @@ local function startMotionCoreV5()
 						currentReplayIndex = math.floor(floatIndex + 0.5)
 					end
 
-					task.wait(0.22)
+					task.wait(0.24)
 					if isCharacterGroundedOnObstacle() then
 						recovered = true
 						break
@@ -1397,7 +1470,7 @@ local function startMotionCoreV5()
 				local safeIdx = math.clamp(lastSafeObstacleFrameIdx or 1, 1, #currentReplaySource)
 				pcall(function()
 					rootPart.AssemblyLinearVelocity = Vector3.zero
-					rootPart.CFrame = currentReplaySource[safeIdx].CFrame + Vector3.new(0, 1.5, 0)
+					rootPart.CFrame = currentReplaySource[safeIdx].CFrame + Vector3.new(0, 1.8, 0)
 				end)
 				floatIndex = safeIdx
 				currentReplayIndex = safeIdx
@@ -1857,8 +1930,8 @@ local function startMotionCoreV5()
 	-- MAIN FRAME HDRX EDITIONS (SIDEBAR KANAN + KONTEN KIRI)
 	--------------------------------------------------------------------
 	local mainFrame = Instance.new("Frame")
-	mainFrame.Size = UDim2.new(0, 456, 0, 314)
-	mainFrame.Position = UDim2.new(0.5, -228, 0.22, 0)
+	mainFrame.Size = UDim2.new(0, 456, 0, 326)
+	mainFrame.Position = UDim2.new(0.5, -228, 0.20, 0)
 	mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 	mainFrame.BorderSizePixel = 0
 	mainFrame.Active = true
@@ -1949,6 +2022,7 @@ local function startMotionCoreV5()
 		"SAVE/LOAD",
 		"FIX BUG",
 		"TELEPORT",
+		"ANIMASI",
 		"SET WARNA",
 	}
 
@@ -1974,6 +2048,7 @@ local function startMotionCoreV5()
 	local pageSaveLoad   = createScrollTab(330)
 	local pageFixBug     = createScrollTab(260)
 	local pageTeleport   = createScrollTab(260)
+	local pageAnimasi    = createScrollTab(260)
 	local pageSetWarna   = createScrollTab(240)
 
 	local orderedPages = {
@@ -1982,6 +2057,7 @@ local function startMotionCoreV5()
 		pageSaveLoad,
 		pageFixBug,
 		pageTeleport,
+		pageAnimasi,
 		pageSetWarna,
 	}
 
@@ -2008,8 +2084,8 @@ local function startMotionCoreV5()
 
 	for i, name in ipairs(tabNames) do
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -10, 0, 26)
-		btn.Position = UDim2.new(0, 5, 0, 5 + (i - 1) * 30)
+		btn.Size = UDim2.new(1, -10, 0, 25)
+		btn.Position = UDim2.new(0, 5, 0, 5 + (i - 1) * 29)
 		btn.BackgroundColor3 = Color3.fromRGB(32, 37, 49)
 		btn.Text = name
 		btn.TextColor3 = Color3.fromRGB(185, 195, 210)
@@ -2316,7 +2392,7 @@ local function startMotionCoreV5()
 	fixBugDesc.Size = UDim2.new(0, 300, 0, 88)
 	fixBugDesc.Position = UDim2.new(0, 4, 0, 120)
 	fixBugDesc.BackgroundTransparency = 1
-	fixBugDesc.Text = "• ANTI JATUH OBSTACLE: Toleransi loncatan jauh diperluas, pulih ke obstacle sebelumnya & mundurkan bertahap jika masih jatuh.\n• FIX RUN: Gerak lurus aman ke arah kamera.\n• FIX LAG / FPS BOOSTER / HAPUS WM & BG: Optimasi performa & layar."
+	fixBugDesc.Text = "• ANTI JATUH OBSTACLE: Toleransi loncatan jauh diperluas (~10m+ / ~36 stud) & dasar respawn, pulih ke obstacle sebelumnya.\n• FIX RUN: Gerak lurus aman ke arah kamera.\n• FIX LAG / FPS BOOSTER / HAPUS WM & BG: Optimasi performa & layar."
 	fixBugDesc.TextColor3 = Color3.fromRGB(148, 163, 184)
 	fixBugDesc.Font = Enum.Font.Gotham
 	fixBugDesc.TextSize = 8
@@ -2420,7 +2496,52 @@ local function startMotionCoreV5()
 	end
 
 	--------------------------------------------------------------------
-	-- TAB 6: SET WARNA
+	-- TAB 6: ANIMASI (ADIDAS AURA & OLDSCHOOL MULTI-ID)
+	--------------------------------------------------------------------
+	btnAnimAdidas = createActionButton(
+		pageAnimasi,
+		"ADIDAS AURA (ID: 123973978164540)",
+		Color3.fromRGB(14, 165, 233),
+		6,
+		4,
+		300,
+		28
+	)
+
+	btnAnimOldschool = createActionButton(
+		pageAnimasi,
+		"OLDSCHOOL (5319917561 • 5319914476 • 5319909330)",
+		Color3.fromRGB(139, 92, 246),
+		40,
+		4,
+		300,
+		28
+	)
+
+	btnAnimStop = createActionButton(
+		pageAnimasi,
+		"HENTIKAN ANIMASI KARAKTER",
+		Color3.fromRGB(220, 38, 38),
+		74,
+		4,
+		300,
+		26
+	)
+
+	animStatusLbl = Instance.new("TextLabel")
+	animStatusLbl.Size = UDim2.new(0, 300, 0, 74)
+	animStatusLbl.Position = UDim2.new(0, 4, 0, 108)
+	animStatusLbl.BackgroundTransparency = 1
+	animStatusLbl.Text = "Status Animasi: Belum ada animasi aktif.\n• ADIDAS AURA: 123973978164540\n• OLDSCHOOL: 5319917561, 5319914476, 5319909330"
+	animStatusLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+	animStatusLbl.Font = Enum.Font.Gotham
+	animStatusLbl.TextSize = 8
+	animStatusLbl.TextWrapped = true
+	animStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+	animStatusLbl.Parent = pageAnimasi
+
+	--------------------------------------------------------------------
+	-- TAB 7: SET WARNA
 	--------------------------------------------------------------------
 	local btnRgbAllMenu = createActionButton(pageSetWarna, "NEON RGB SELURUH MENU: [OFF]", Color3.fromRGB(30, 41, 59), 6, 4, 300, 26)
 
@@ -2823,8 +2944,19 @@ local function startMotionCoreV5()
 		rootPart = character:WaitForChild("HumanoidRootPart")
 		humanoid = character:WaitForChild("Humanoid")
 		replayAnimTracks = {}
+		customCharacterTracks = {}
 		canDoubleJump = true
 		jumpCountInAir = 0
+
+		if activeCustomAnimMode == "ADIDAS_AURA" then
+			task.defer(function()
+				applyAnimationIdsToCharacter({ "123973978164540" }, "ADIDAS_AURA", "ADIDAS AURA diterapkan ulang ke karakter.")
+			end)
+		elseif activeCustomAnimMode == "OLDSCHOOL" then
+			task.defer(function()
+				applyAnimationIdsToCharacter({ "5319917561", "5319914476", "5319909330" }, "OLDSCHOOL", "OLDSCHOOL (3 ID) diterapkan ulang ke karakter.")
+			end)
+		end
 
 		if stateChangedConn then stateChangedConn:Disconnect() end
 		stateChangedConn = humanoid.StateChanged:Connect(function(_, newState)
@@ -2921,6 +3053,7 @@ local function startMotionCoreV5()
 		isFixRunActive = false
 		isDoubleJumpActive = false
 		isAntiFallActive = false
+		clearCustomCharacterAnimations()
 		stopReplayAnimations()
 		clearVisualRoute()
 		if activeKey and activeExpiresAt and getRemainingSeconds() > 0 then
@@ -3217,6 +3350,24 @@ local function startMotionCoreV5()
 
 	btnTpTarget.MouseButton1Click:Connect(teleportToTargetPlayerFar)
 
+	btnAnimAdidas.MouseButton1Click:Connect(function()
+		applyAnimationIdsToCharacter(
+			{ "123973978164540" },
+			"ADIDAS_AURA",
+			"ADIDAS AURA (123973978164540) aktif di karakter."
+		)
+	end)
+
+	btnAnimOldschool.MouseButton1Click:Connect(function()
+		applyAnimationIdsToCharacter(
+			{ "5319917561", "5319914476", "5319909330" },
+			"OLDSCHOOL",
+			"OLDSCHOOL (3 ID) aktif langsung di karakter."
+		)
+	end)
+
+	btnAnimStop.MouseButton1Click:Connect(stopCustomCharacterAnimations)
+
 	Players.PlayerAdded:Connect(refreshServerPlayerList)
 	Players.PlayerRemoving:Connect(function(leftPlr)
 		if leftPlr == selectedTargetPlayer then
@@ -3244,7 +3395,7 @@ local function startMotionCoreV5()
 			if enforceTrialOrKick() then return end
 		end
 
-		-- Anti jatuh dengan jangkauan toleransi loncatan jauh yang lebih luas
+		-- Anti jatuh dengan jarak toleransi ~10 meteran (~36 stud) & dasar respawn
 		if isAntiFallActive and not isRecoveringFall and rootPart and humanoid and humanoid.Health > 0 then
 			antiFallAcc = antiFallAcc + stepDt
 			if antiFallAcc >= 0.1 then
@@ -3255,10 +3406,11 @@ local function startMotionCoreV5()
 				else
 					local anchorPos = lastSafeObstacleCFrame and lastSafeObstacleCFrame.Position or nil
 					local velY = rootPart.AssemblyLinearVelocity.Y
-					-- Hanya pulih bila jatuh jauh ke bawah (lebih dari 24 stud dari anchor & turun deras) atau jatuh bebas ekstrem
-					local droppedFarBelowAnchor = anchorPos and (rootPart.Position.Y < anchorPos.Y - 24) and (velY < -18)
-					local severeFreefallDrop = (velY < -78) and (#safeObstacleStack > 0 or lastSafeObstacleCFrame ~= nil)
-					if droppedFarBelowAnchor or severeFreefallDrop then
+					local fallThresholdY = workspace.FallenPartsDestroyHeight and (workspace.FallenPartsDestroyHeight + 28) or -120
+					local nearRespawnFloor = (rootPart.Position.Y <= fallThresholdY) and (velY < -20)
+					local droppedFarBelowAnchor = anchorPos and (rootPart.Position.Y < anchorPos.Y - 36) and (velY < -22)
+					local severeFreefallDrop = (velY < -92) and (#safeObstacleStack > 0 or lastSafeObstacleCFrame ~= nil)
+					if nearRespawnFloor or droppedFarBelowAnchor or severeFreefallDrop then
 						recoverToSafeObstacle()
 					end
 				end
@@ -3316,4 +3468,4 @@ local function startMotionCoreV5()
 	refreshFileListUI(true)
 end
 
-showKeyInputGate(startMotionCoreV5)
+showKeyInputGate(startMotionCoreV6)
