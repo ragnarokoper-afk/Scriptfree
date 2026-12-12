@@ -1,10 +1,10 @@
--- [[ HDRX EDITIONS — MOTION CORE V6.1 (REAL ANIM + REMOTE MATCHING + DIRECT PLAYER TP + TRUE AUTO-LOGIN KEY) ]] --
+-- [[ HDRX EDITIONS — MOTION CORE V6 (10M+ ANTI FALL + ANIMASI TAB: ADIDAS AURA & OLDSCHOOL MULTI-ID + FULL ORIGINAL LOGIC) ]] --
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local UserInputService = game:GetService("UserInputService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 
@@ -358,42 +358,21 @@ local function getFolderPath(fileName)
 	return FOLDER_NAME .. "/" .. fileName
 end
 
-local function getRuntimeCacheTable()
-	pcall(function()
-		if type(getgenv) == "function" then
-			local env = getgenv()
-			if env then
-				env.HDRX_RuntimeSession = env.HDRX_RuntimeSession or {}
-				return env.HDRX_RuntimeSession
-			end
-		end
-	end)
-	if type(shared) == "table" then
-		shared.HDRX_RuntimeSession = shared.HDRX_RuntimeSession or {}
-		return shared.HDRX_RuntimeSession
-	end
-	_G.HDRX_RuntimeSession = _G.HDRX_RuntimeSession or {}
-	return _G.HDRX_RuntimeSession
-end
-
 local function readSignedJsonFileSafe(fileName)
 	local candidates = { fileName, getFolderPath(fileName) }
 	for _, path in ipairs(candidates) do
-		if type(isfile) == "function" and type(readfile) == "function" then
-			local okExists, exists = pcall(isfile, path)
-			if okExists and exists then
-				local ok, raw = pcall(readfile, path)
-				if ok and type(raw) == "string" and raw ~= "" and raw ~= "{}" then
-					local decOk, envelope = pcall(function()
-						return HttpService:JSONDecode(raw)
-					end)
-					if decOk and type(envelope) == "table" and type(envelope.payload) == "table" and type(envelope.checksum) == "string" then
-						local payloadJson = HttpService:JSONEncode(envelope.payload)
-						if envelope.checksum == computeIntegrityChecksum(payloadJson) then
-							return envelope.payload, true
-						end
-						return nil, false
+		if type(isfile) == "function" and type(readfile) == "function" and isfile(path) then
+			local ok, raw = pcall(readfile, path)
+			if ok and type(raw) == "string" and raw ~= "" and raw ~= "{}" then
+				local decOk, envelope = pcall(function()
+					return HttpService:JSONDecode(raw)
+				end)
+				if decOk and type(envelope) == "table" and type(envelope.payload) == "table" and type(envelope.checksum) == "string" then
+					local payloadJson = HttpService:JSONEncode(envelope.payload)
+					if envelope.checksum == computeIntegrityChecksum(payloadJson) then
+						return envelope.payload, true
 					end
+					return nil, false
 				end
 			end
 		end
@@ -403,11 +382,8 @@ end
 
 local function writeSignedJsonFileSafe(fileName, tbl)
 	if type(writefile) == "function" and type(tbl) == "table" then
-		if type(makefolder) == "function" and type(isfolder) == "function" then
-			local okF, isF = pcall(isfolder, FOLDER_NAME)
-			if not (okF and isF) then
-				pcall(makefolder, FOLDER_NAME)
-			end
+		if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(FOLDER_NAME) then
+			pcall(makefolder, FOLDER_NAME)
 		end
 		local payloadJson = HttpService:JSONEncode(tbl)
 		local envelope = {
@@ -427,18 +403,12 @@ end
 local function clearSavedSessionKey()
 	local candidates = { SAVED_KEY_FILE, getFolderPath(SAVED_KEY_FILE) }
 	for _, path in ipairs(candidates) do
-		if type(delfile) == "function" and type(isfile) == "function" then
-			local okEx, ex = pcall(isfile, path)
-			if okEx and ex then
-				pcall(delfile, path)
-			end
-		end
-		if type(writefile) == "function" then
+		if type(delfile) == "function" and type(isfile) == "function" and isfile(path) then
+			pcall(delfile, path)
+		elseif type(writefile) == "function" then
 			pcall(writefile, path, "{}")
 		end
 	end
-	local rt = getRuntimeCacheTable()
-	rt.savedSession = nil
 	pcall(function()
 		player:SetAttribute("HDRX_SavedKey", nil)
 		player:SetAttribute("HDRX_SavedExp", nil)
@@ -447,14 +417,11 @@ local function clearSavedSessionKey()
 end
 
 local function saveActiveSessionKey(key, expAt, uid)
-	local payload = {
+	writeSignedJsonFileSafe(SAVED_KEY_FILE, {
 		key = key,
 		expires_at = expAt,
 		user_id = uid,
-	}
-	writeSignedJsonFileSafe(SAVED_KEY_FILE, payload)
-	local rt = getRuntimeCacheTable()
-	rt.savedSession = payload
+	})
 	pcall(function()
 		player:SetAttribute("HDRX_SavedKey", key)
 		player:SetAttribute("HDRX_SavedExp", expAt)
@@ -553,7 +520,7 @@ local function activateAndValidateKey(rawInput)
 end
 
 ------------------------------------------------------------------------
--- 1. MENU INPUT KEY VIP (AUTO-LOGIN OTOMATIS PENUH TANPA INPUT ULANG)
+-- 1. MENU INPUT KEY VIP (AUTO-LOGIN SAMPAI EXPIRED, MESKI SCRIPT DITUTUP)
 ------------------------------------------------------------------------
 local function tryAutoLoginSavedKey()
 	if type(activeKey) == "string" and activeKey ~= "" and type(activeExpiresAt) == "number" then
@@ -563,15 +530,6 @@ local function tryAutoLoginSavedKey()
 				activeKey, activeExpiresAt, activeBoundUid = key, exp, boundUid
 				return true
 			end
-		end
-	end
-
-	local rt = getRuntimeCacheTable()
-	if type(rt.savedSession) == "table" and type(rt.savedSession.key) == "string" and rt.savedSession.key ~= "" then
-		local validRt, key, exp, boundUid = activateAndValidateKey(rt.savedSession.key)
-		if validRt then
-			activeKey, activeExpiresAt, activeBoundUid = key, exp, boundUid
-			return true
 		end
 	end
 
@@ -646,7 +604,7 @@ local function showKeyInputGate(onSuccess)
 	input.Size = UDim2.new(1, -20, 0, 30)
 	input.Position = UDim2.new(0, 10, 0, 34)
 	input.BackgroundColor3 = Color3.fromRGB(28, 32, 42)
-	input.PlaceholderText = "Paste Key VIP sekali (otomatis tersimpan)..."
+	input.PlaceholderText = "Paste Key VIP di sini (cukup sekali sampai habis)..."
 	input.Text = ""
 	input.TextColor3 = Color3.fromRGB(255, 255, 255)
 	input.PlaceholderColor3 = Color3.fromRGB(140, 150, 170)
@@ -687,7 +645,6 @@ local function showKeyInputGate(onSuccess)
 			activeKey = key
 			activeExpiresAt = exp
 			activeBoundUid = boundUid
-			saveActiveSessionKey(key, exp, boundUid)
 			keyGui:Destroy()
 			onSuccess()
 		else
@@ -703,14 +660,11 @@ local function showKeyInputGate(onSuccess)
 end
 
 ------------------------------------------------------------------------
--- 2. SCRIPT UTAMA HDRX EDITIONS V6.1
+-- 2. SCRIPT UTAMA HDRX EDITIONS
 ------------------------------------------------------------------------
-local function startMotionCoreV61()
-	if makefolder and isfolder then
-		local okF, isF = pcall(isfolder, FOLDER_NAME)
-		if not (okF and isF) then
-			pcall(makefolder, FOLDER_NAME)
-		end
+local function startMotionCoreV6()
+	if makefolder and isfolder and not isfolder(FOLDER_NAME) then
+		pcall(makefolder, FOLDER_NAME)
 	end
 
 	local indexRawUrl = "https://raw.githubusercontent.com/meliahdadang-blip/Project-script/refs/heads/main/maps_vip.json"
@@ -759,11 +713,9 @@ local function startMotionCoreV61()
 	local jumpCountInAir = 0
 	local canDoubleJump = false
 
-	-- State Animasi Karakter Real + RemoteEvent Bridge
+	-- State Animasi Karakter (ADIDAS AURA & OLDSCHOOL)
 	local activeCustomAnimMode = nil -- "ADIDAS_AURA" | "OLDSCHOOL" | nil
-	local activeCustomAnimIds = {}
 	local customCharacterTracks = {}
-	local customAnimEnforceConn = nil
 
 	local currentReplayIndex = 1
 	local currentReplaySource = {}
@@ -833,125 +785,15 @@ local function startMotionCoreV61()
 	end
 
 	local function clearCustomCharacterAnimations()
-		if customAnimEnforceConn then
-			customAnimEnforceConn:Disconnect()
-			customAnimEnforceConn = nil
-		end
-		for _, item in ipairs(customCharacterTracks) do
+		for _, track in ipairs(customCharacterTracks) do
 			pcall(function()
-				local tr = type(item) == "table" and item.track or item
-				local animObj = type(item) == "table" and item.anim or nil
-				if tr then
-					tr:Stop(0.05)
-					tr:Destroy()
-				end
-				if animObj then
-					animObj:Destroy()
+				if track then
+					track:Stop(0.1)
+					track:Destroy()
 				end
 			end)
 		end
 		customCharacterTracks = {}
-	end
-
-	--------------------------------------------------------------------
-	-- PENCARIAN ID ANIMASI & KONEKSI REMOTE EVENT SERVER
-	--------------------------------------------------------------------
-	local function findMatchingAnimationIdsAndRemotes(targetIds, modeName)
-		local matchedIds = {}
-		local seenIds = {}
-
-		local function addId(raw)
-			local s = tostring(raw or ""):match("^%s*(.-)%s*$")
-			if s == "" then return end
-			if not s:find("^rbxassetid://") and not s:find("^http") then
-				s = "rbxassetid://" .. s
-			end
-			if not seenIds[s] then
-				seenIds[s] = true
-				table.insert(matchedIds, s)
-			end
-		end
-
-		for _, id in ipairs(targetIds) do
-			addId(id)
-		end
-
-		local searchRoots = { ReplicatedStorage, workspace }
-		if character then
-			table.insert(searchRoots, character)
-		end
-
-		local keywords = (modeName == "ADIDAS_AURA")
-			and { "adidas", "aura", "123973978164540" }
-			or { "oldschool", "old school", "5319917561", "5319914476", "5319909330" }
-
-		local matchedRemotes = {}
-		for _, rootInst in ipairs(searchRoots) do
-			pcall(function()
-				for _, desc in ipairs(rootInst:GetDescendants()) do
-					if desc:IsA("Animation") then
-						local idStr = tostring(desc.AnimationId or "")
-						local nameLower = string.lower(desc.Name or "")
-						for _, kw in ipairs(keywords) do
-							if idStr:find(kw, 1, true) or nameLower:find(kw, 1, true) then
-								addId(idStr)
-								break
-							end
-						end
-					elseif desc:IsA("RemoteEvent") then
-						local rName = string.lower(desc.Name or "")
-						if rName:find("anim") or rName:find("emote") or rName:find("pose") or rName:find("aura") or rName:find("action") or rName:find("play") or rName:find("char") then
-							table.insert(matchedRemotes, desc)
-						end
-					end
-				end
-			end)
-		end
-
-		return matchedIds, matchedRemotes
-	end
-
-	local function fireMatchedRemoteEvents(remotes, modeName, animIds)
-		local fired = 0
-		for _, rem in ipairs(remotes) do
-			pcall(function()
-				rem:FireServer(modeName, animIds)
-				fired = fired + 1
-			end)
-			pcall(function()
-				rem:FireServer(animIds[1])
-			end)
-		end
-		return fired
-	end
-
-	local function enforceCustomAnimationTracks(animator)
-		if not animator or #customCharacterTracks == 0 then return end
-		pcall(function()
-			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
-				local isOurs = false
-				for _, entry in ipairs(customCharacterTracks) do
-					if tr == entry.track then
-						isOurs = true
-						break
-					end
-				end
-				if not isOurs and tr.Priority ~= Enum.AnimationPriority.Core then
-					tr:AdjustWeight(0.01, 0.05)
-				end
-			end
-			for _, entry in ipairs(customCharacterTracks) do
-				local tr = entry.track
-				if tr then
-					if not tr.IsPlaying then
-						tr:Play(0.05, entry.weight, 1)
-					end
-					tr.Priority = Enum.AnimationPriority.Action4
-					tr:AdjustWeight(entry.weight, 0.05)
-					tr:AdjustSpeed(1)
-				end
-			end
-		end)
 	end
 
 	local function applyAnimationIdsToCharacter(animIds, modeName, statusText)
@@ -972,63 +814,40 @@ local function startMotionCoreV61()
 			return
 		end
 
-		local resolvedIds, matchedRemotes = findMatchingAnimationIdsAndRemotes(animIds, modeName)
 		activeCustomAnimMode = modeName
-		activeCustomAnimIds = resolvedIds
-
 		local appliedCount = 0
-		local weightPerTrack = math.clamp(1 / math.max(1, #resolvedIds), 0.25, 1)
+		local weightPerTrack = math.clamp(1 / math.max(1, #animIds), 0.15, 1)
 
-		for _, cleanId in ipairs(resolvedIds) do
+		for _, rawId in ipairs(animIds) do
+			local cleanId = tostring(rawId)
+			if not cleanId:find("^rbxassetid://") then
+				cleanId = "rbxassetid://" .. cleanId
+			end
 			pcall(function()
 				local animInst = Instance.new("Animation")
-				animInst.Name = "HDRX_" .. modeName .. "_Anim"
 				animInst.AnimationId = cleanId
 				local track = animator:LoadAnimation(animInst)
 				if track then
-					track.Priority = Enum.AnimationPriority.Action4
+					track.Priority = Enum.AnimationPriority.Action
 					track.Looped = true
-					track:Play(0.05, weightPerTrack, 1)
-					table.insert(customCharacterTracks, {
-						track = track,
-						anim = animInst,
-						weight = weightPerTrack,
-					})
+					track:Play(0.08, weightPerTrack, 1)
+					table.insert(customCharacterTracks, track)
 					appliedCount = appliedCount + 1
 				end
 			end)
 		end
 
-		local remoteFiredCount = fireMatchedRemoteEvents(matchedRemotes, modeName, resolvedIds)
-
-		customAnimEnforceConn = RunService.RenderStepped:Connect(function()
-			if trialExpired or activeCustomAnimMode ~= modeName then return end
-			local curHum = character and character:FindFirstChildOfClass("Humanoid")
-			local curAnim = curHum and curHum:FindFirstChildOfClass("Animator")
-			if curAnim then
-				enforceCustomAnimationTracks(curAnim)
-			end
-		end)
-
 		if animStatusLbl then
-			animStatusLbl.Text = statusText
-				or string.format(
-					"%s aktif (%d ID) | Remote cocok: %d (terhubung: %d)",
-					modeName,
-					appliedCount,
-					#matchedRemotes,
-					remoteFiredCount
-				)
+			animStatusLbl.Text = statusText or (modeName .. " aktif (" .. tostring(appliedCount) .. " animasi).")
 			animStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
 		end
 	end
 
 	local function stopCustomCharacterAnimations()
 		activeCustomAnimMode = nil
-		activeCustomAnimIds = {}
 		clearCustomCharacterAnimations()
 		if animStatusLbl then
-			animStatusLbl.Text = "Animasi karakter dihentikan."
+			animStatusLbl.Text = "Animasi kustom dihentikan."
 			animStatusLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 		end
 	end
@@ -1528,9 +1347,9 @@ local function startMotionCoreV61()
 	end
 
 	--------------------------------------------------------------------
-	-- TELEPORT LANGSUNG KE PEMAIN LAIN (TANPA BATAS/PENGARUH JARAK)
+	-- TELEPORT KE PLAYER JARAK JAUH & TERDETEKSI
 	--------------------------------------------------------------------
-	local function teleportToTargetPlayerDirect()
+	local function teleportToTargetPlayerFar()
 		if enforceTrialOrKick() then return end
 		if not selectedTargetPlayer then
 			if tpStatusLbl then
@@ -1540,13 +1359,9 @@ local function startMotionCoreV61()
 			return
 		end
 
-		local curChar = player.Character
-		local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
-		local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
 		local targetChar = selectedTargetPlayer.Character
 		local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
-
-		if not curRoot or not targetRoot then
+		if not rootPart or not targetRoot then
 			if tpStatusLbl then
 				tpStatusLbl.Text = "Karakter @" .. selectedTargetPlayer.Name .. " belum siap / sudah keluar."
 				tpStatusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
@@ -1554,44 +1369,50 @@ local function startMotionCoreV61()
 			return
 		end
 
-		local totalDist = (targetRoot.Position - curRoot.Position).Magnitude
-		local destCf = targetRoot.CFrame * CFrame.new(0, 1.5, -4.5)
+		task.spawn(function()
+			local originPos = rootPart.Position
+			local destCf = targetRoot.CFrame * CFrame.new(0, 2.5, -5.5)
+			local totalDist = (destCf.Position - originPos).Magnitude
 
-		pcall(function()
-			if curHum then
-				curHum.Sit = false
-				curHum:ChangeState(Enum.HumanoidStateType.Running)
-			end
-			curRoot.AssemblyLinearVelocity = Vector3.zero
-			curRoot.AssemblyAngularVelocity = Vector3.zero
-			curRoot.CFrame = destCf
-			if curChar.PivotTo then
-				curChar:PivotTo(destCf)
-			end
-		end)
-
-		task.delay(0.08, function()
-			local tChar = selectedTargetPlayer and selectedTargetPlayer.Character
-			local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
-			local cChar = player.Character
-			local cRoot = cChar and cChar:FindFirstChild("HumanoidRootPart")
-			if tRoot and cRoot then
-				local lockCf = tRoot.CFrame * CFrame.new(0, 1.5, -4.5)
+			local relaySteps = math.clamp(math.ceil(totalDist / 180), 3, 12)
+			for s = 1, relaySteps do
+				if not rootPart or not targetRoot or not targetRoot.Parent then break end
+				local alpha = s / relaySteps
+				local currentDest = targetRoot.CFrame * CFrame.new(0, 2.5, -5.5)
+				local stepPos = originPos:Lerp(currentDest.Position, alpha) + Vector3.new(0, 1.5, 0)
 				pcall(function()
-					cRoot.AssemblyLinearVelocity = Vector3.zero
-					cRoot.CFrame = lockCf
+					if humanoid then
+						humanoid:ChangeState(Enum.HumanoidStateType.Running)
+					end
+					rootPart.AssemblyLinearVelocity = Vector3.new(0, 4, 0)
+					rootPart.CFrame = CFrame.lookAt(stepPos, currentDest.Position)
 				end)
+				task.wait(0.05)
+			end
+
+			for _ = 1, 3 do
+				if not rootPart or not targetRoot or not targetRoot.Parent then break end
+				local finalDest = targetRoot.CFrame * CFrame.new(0, 2.5, -5.0)
+				pcall(function()
+					rootPart.CFrame = finalDest
+					rootPart.AssemblyLinearVelocity = finalDest.LookVector * 8 + Vector3.new(0, 6, 0)
+					if humanoid then
+						humanoid:ChangeState(Enum.HumanoidStateType.Running)
+						humanoid:Move(finalDest.LookVector, true)
+					end
+				end)
+				task.wait(0.05)
+			end
+
+			if tpStatusLbl then
+				tpStatusLbl.Text = string.format(
+					"Teleport jarak jauh ke @%s (%.0f stud) terdeteksi & selesai.",
+					selectedTargetPlayer.Name,
+					totalDist
+				)
+				tpStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
 			end
 		end)
-
-		if tpStatusLbl then
-			tpStatusLbl.Text = string.format(
-				"Teleport langsung ke @%s berhasil (jarak awal %.0f stud).",
-				selectedTargetPlayer.Name,
-				totalDist
-			)
-			tpStatusLbl.TextColor3 = Color3.fromRGB(52, 211, 153)
-		end
 	end
 
 	--------------------------------------------------------------------
@@ -1778,7 +1599,7 @@ local function startMotionCoreV61()
 									end
 								end
 
-								if not activeCustomAnimMode and data.Animations and #data.Animations > 0 then
+								if data.Animations and #data.Animations > 0 then
 									applyRecordedAnimations(data.Animations)
 								end
 							end)
@@ -2584,7 +2405,7 @@ local function startMotionCoreV61()
 	--------------------------------------------------------------------
 	local btnTpStart   = createActionButton(pageTeleport, "TELEPORT KE AWAL RUTE", Color3.fromRGB(14, 165, 233), 6, 4, 147, 24)
 	local btnTpEnd     = createActionButton(pageTeleport, "TELEPORT KE TITIK AKHIR", Color3.fromRGB(16, 185, 129), 6, 157, 147, 24)
-	local btnTpTarget  = createActionButton(pageTeleport, "TP LANGSUNG KE TARGET", Color3.fromRGB(139, 92, 246), 34, 4, 216, 24)
+	local btnTpTarget  = createActionButton(pageTeleport, "TP JAUH KE TARGET (TERDETEKSI)", Color3.fromRGB(139, 92, 246), 34, 4, 216, 24)
 	local btnRefPlr    = createActionButton(pageTeleport, "REFRESH", Color3.fromRGB(51, 65, 85), 34, 224, 80, 24)
 
 	local playerListFrame = Instance.new("ScrollingFrame")
@@ -2675,7 +2496,7 @@ local function startMotionCoreV61()
 	end
 
 	--------------------------------------------------------------------
-	-- TAB 6: ANIMASI (ADIDAS AURA & OLDSCHOOL MULTI-ID + REMOTE BRIDGE)
+	-- TAB 6: ANIMASI (ADIDAS AURA & OLDSCHOOL MULTI-ID)
 	--------------------------------------------------------------------
 	btnAnimAdidas = createActionButton(
 		pageAnimasi,
@@ -2711,7 +2532,7 @@ local function startMotionCoreV61()
 	animStatusLbl.Size = UDim2.new(0, 300, 0, 74)
 	animStatusLbl.Position = UDim2.new(0, 4, 0, 108)
 	animStatusLbl.BackgroundTransparency = 1
-	animStatusLbl.Text = "Status Animasi: Siap (cari ID + hubungkan RemoteEvent otomatis).\n• ADIDAS AURA: 123973978164540\n• OLDSCHOOL: 5319917561, 5319914476, 5319909330"
+	animStatusLbl.Text = "Status Animasi: Belum ada animasi aktif.\n• ADIDAS AURA: 123973978164540\n• OLDSCHOOL: 5319917561, 5319914476, 5319909330"
 	animStatusLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 	animStatusLbl.Font = Enum.Font.Gotham
 	animStatusLbl.TextSize = 8
@@ -3123,15 +2944,17 @@ local function startMotionCoreV61()
 		rootPart = character:WaitForChild("HumanoidRootPart")
 		humanoid = character:WaitForChild("Humanoid")
 		replayAnimTracks = {}
-		clearCustomCharacterAnimations()
+		customCharacterTracks = {}
 		canDoubleJump = true
 		jumpCountInAir = 0
 
-		if activeCustomAnimMode and #activeCustomAnimIds > 0 then
-			local modeSnapshot = activeCustomAnimMode
-			local idsSnapshot = activeCustomAnimIds
+		if activeCustomAnimMode == "ADIDAS_AURA" then
 			task.defer(function()
-				applyAnimationIdsToCharacter(idsSnapshot, modeSnapshot, modeSnapshot .. " diterapkan ulang ke karakter.")
+				applyAnimationIdsToCharacter({ "123973978164540" }, "ADIDAS_AURA", "ADIDAS AURA diterapkan ulang ke karakter.")
+			end)
+		elseif activeCustomAnimMode == "OLDSCHOOL" then
+			task.defer(function()
+				applyAnimationIdsToCharacter({ "5319917561", "5319914476", "5319909330" }, "OLDSCHOOL", "OLDSCHOOL (3 ID) diterapkan ulang ke karakter.")
 			end)
 		end
 
@@ -3525,13 +3348,13 @@ local function startMotionCoreV61()
 		refreshServerPlayerList()
 	end)
 
-	btnTpTarget.MouseButton1Click:Connect(teleportToTargetPlayerDirect)
+	btnTpTarget.MouseButton1Click:Connect(teleportToTargetPlayerFar)
 
 	btnAnimAdidas.MouseButton1Click:Connect(function()
 		applyAnimationIdsToCharacter(
 			{ "123973978164540" },
 			"ADIDAS_AURA",
-			nil
+			"ADIDAS AURA (123973978164540) aktif di karakter."
 		)
 	end)
 
@@ -3539,7 +3362,7 @@ local function startMotionCoreV61()
 		applyAnimationIdsToCharacter(
 			{ "5319917561", "5319914476", "5319909330" },
 			"OLDSCHOOL",
-			nil
+			"OLDSCHOOL (3 ID) aktif langsung di karakter."
 		)
 	end)
 
@@ -3572,6 +3395,7 @@ local function startMotionCoreV61()
 			if enforceTrialOrKick() then return end
 		end
 
+		-- Anti jatuh dengan jarak toleransi ~10 meteran (~36 stud) & dasar respawn
 		if isAntiFallActive and not isRecoveringFall and rootPart and humanoid and humanoid.Health > 0 then
 			antiFallAcc = antiFallAcc + stepDt
 			if antiFallAcc >= 0.1 then
@@ -3644,4 +3468,4 @@ local function startMotionCoreV61()
 	refreshFileListUI(true)
 end
 
-showKeyInputGate(startMotionCoreV61)
+showKeyInputGate(startMotionCoreV6)
